@@ -1,0 +1,7 @@
+Reposición de piezas impresas · mesa de dos tambores · 30/11/2026
+
+Faltan 1 piezas en 1 archivos. Cada archivo ya trae todas las copias que faltan de su pieza: se imprime una sola vez, sin multiplicar.
+
+- I13-cuna-lente-1-pieza.stl: 1 × I13 Cuna de la lente (van 1 en total)
+
+Mismos ajustes que la primera vez: PETG, boquilla de 0,4 mm, capa de 0,2 mm, 3 perímetros y 20 % de relleno, sin soportes.
