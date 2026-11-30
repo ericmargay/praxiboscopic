@@ -13,6 +13,9 @@ cd "$root"
 node scripts/bitacora.mjs || echo "→ bitácora sin actualizar: se publica la que hay"
 # el ZIP del paquete para los talleres no va en git: se arma si falta
 if [[ ! -f public/fabricacion/tambores/mesa-tambores-taller.zip ]]; then node scripts/fabricar.mjs; fi
+# y los de la base de acrílico (ADR-0020): el de 5 mm, el elegido, y el de 6 mm; cada uno en su carpeta
+if [[ ! -f public/fabricacion/tambores-acrilico/mesa-tambores-acrilico-taller.zip ]]; then node scripts/fabricar.mjs --base=acrilico; fi
+if [[ ! -f public/fabricacion/tambores-acrilico-6mm/mesa-tambores-acrilico-6mm-taller.zip ]]; then node scripts/fabricar.mjs --base=acrilico --espesor=6; fi
 npm run build
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

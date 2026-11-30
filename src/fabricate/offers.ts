@@ -32,7 +32,7 @@ export const OFFERS: Record<string, RowExtra> = {
   esp32: { offers: [{ store: 'Amazon México', price: 184.14, pack: '38 pines', url: amz('B08V517B56') }, { store: 'MercadoLibre', range: [120, 184], url: ml('esp32-38-pines-esp-wroom-32') }] },
   'sensor-f249': { offers: [{ store: 'Amazon México', price: 66, pack: '1 pieza', url: amz('B0D485FTKP') }] },
   'led-10w': { offers: [{ store: 'Amazon México', price: 330.06, pack: 'paquete Chanzon', url: amz('B01DBZJY4S') }], check: 'Elige la variante de 10 W en la ficha' },
-  'npn-2n3904': { offers: [], check: 'El S8050 de UNIT es de montaje superficial (SOT-23) y no entra en la protoboard: pide el 2N3904 en TO-92. Precio estimado' },
+  'npn-2n3904': { offers: [], check: 'En la ficha de Steren, confirma que diga 2N4401 y TO-92. El S8050 de UNIT es de montaje superficial (SOT-23) y no entra en la protoboard' },
   'buck-lm2596': { offers: [{ store: 'Amazon México', price: 179, pack: '2 piezas', url: amz('B0C254R78M') }] },
   'led-mosfet': { offers: [{ store: 'Amazon México', price: 141.72, pack: '10 piezas', url: amz('B097NK3LFY') }] },
   'led-gate-driver': { offers: [], check: 'Quedaban 14 piezas. Comprueba en la hoja de datos que LIN acepte 3,3 V' },

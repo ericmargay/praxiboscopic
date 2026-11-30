@@ -80,6 +80,17 @@ export interface ReelsSpec {
   tailTurns: number;
   sensor: HandSensorId;
   control: ReelControlSpec;
+  /** de qué se cortan piso, cubierta y torres (ADR-0020); sin él, MDF de 5,5 mm (ADR-0012) */
+  build?: ReelsBuild;
+}
+
+/**
+ * Material de piso, cubierta y torres. «acrilico»: acrílico transparente de `sheetMm` (6 mm si no se dice), con las
+ * paredes, la tapa trasera y las piezas impresas que ya se hicieron para el MDF de 5,5 mm (ADR-0020)
+ */
+export interface ReelsBuild {
+  base: 'mdf' | 'acrilico';
+  sheetMm?: number;
 }
 
 export function defaultReelControl(over: Partial<ReelControlSpec> = {}): ReelControlSpec {

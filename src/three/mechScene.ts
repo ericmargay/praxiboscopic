@@ -11,13 +11,13 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import type { Derived, Project } from '../core/project';
 import type { CanvasLike, FrameSet } from '../frames/generator';
-import { buildAssembly, buildReelsAssembly, PSU_MM, type Assembly, type ReelsAssembly } from '../mech/assembly';
+import { buildAssembly, buildReelsAssembly, LENS_YN50, PSU_MM, type Assembly, type ReelsAssembly } from '../mech/assembly';
 import { pointAt, type PathGeometry, type PathPoint, type Vec2 } from '../mech/path';
 import { handRangeMm, livePath, type HandInput, type ReelLive } from '../mech/reels';
 import { motorOf } from '../mech/transport';
 import { opticsReport } from '../optics/projector';
 import { BREADBOARD, box, breadboardHole, buildAcrylicBox, buildHand, buildKind, buildMagnet, buildReel, buildRoller, buildSpool, buildSpring, cyl, EXPANSION, KINDS, localBox, mat, roleOf, type KindSpec, type PartCategory } from './parts';
-import { assemblySteps, buildReelsStructure, cupPegs, REELS_FEET, shaftCuts, SHEET_MATERIALS, type AssemblyStep, type ReelsStructure, type ShaftCut, type SheetMaterial, type StepSupply } from '../mech/structure';
+import { assemblySteps, buildReelsStructure, cupPegs, REELS_FEET, shaftCuts, SHEET_MATERIALS, sheetLabel, type AssemblyStep, type ReelsStructure, type ShaftCut, type SheetMaterial, type StepSupply } from '../mech/structure';
 import { reelsPrintedParts } from '../fabricate/printed';
 
 const MM = 0.001;
@@ -91,6 +91,11 @@ export interface MechScene {
   fit(id?: string | null): void;
   setMeasure(on: boolean): void;
   onMeasure(cb: (mm: number | null, step: 0 | 1 | 2) => void): void;
+  /**
+   * dos tambores: la mano del visitante se arrastra en el modelo, arriba y abajo sobre su sensor (`distanceMm`), o se
+   * pone y se quita con un clic (`null` = sin mano). No funciona durante el ensamble
+   */
+  onHandDrag(cb: (i: 0 | 1, distanceMm: number | null) => void): void;
   setLabels(on: boolean): void;
   setShell(transparent: boolean): void;
   /**
@@ -140,7 +145,9 @@ function wireMesh(points: THREE.Vector3[], color: number, radius: number, ends =
 }
 
 /** lo que no se corta ni se imprime, por id de marcador, con el paso en que entra */
-const SUPPLIES = new Map<string, StepSupply & { step: number }>(assemblySteps().flatMap((s) => s.supplies.map((u) => [u.id, { ...u, step: s.n }] as const)));
+const suppliesOf = (steps: AssemblyStep[]) => new Map<string, StepSupply & { step: number }>(steps.flatMap((s) => s.supplies.map((u) => [u.id, { ...u, step: s.n }] as const)));
+/** lo que no se corta ni se imprime, por id: cambia con el material de la base (ADR-0020), así que se rehace con cada mesa */
+let SUPPLIES = suppliesOf(assemblySteps());
 
 /** color de cada pegamento o consumible en el ensamble (la leyenda está en el panel) */
 export const SUPPLY_COLORS: Record<string, number> = {
@@ -342,7 +349,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
 
   // --- construcción estática ----------------------------------------------------------------------------------------
   function physicalKey(p: Project, d: Derived): string {
-    const reels = d.reels ? [d.reels.spec.coreDiameterMm, d.reels.spec.flangeDiameterMm, d.reels.spec.spacingMm, d.reels.spec.depthMm, d.reels.spec.guideDiameterMm, d.reels.spec.dancerDiameterMm, d.reels.spec.sensor, d.reels.spec.control.speedMap, d.reels.design.totalMm] : 0;
+    const reels = d.reels ? [d.reels.spec.build ?? null, d.reels.spec.coreDiameterMm, d.reels.spec.flangeDiameterMm, d.reels.spec.spacingMm, d.reels.spec.depthMm, d.reels.spec.guideDiameterMm, d.reels.spec.dancerDiameterMm, d.reels.spec.sensor, d.reels.spec.control.speedMap, d.reels.design.totalMm] : 0;
     return JSON.stringify([d.pathSpec, reels, p.film.stripWidthMm, p.film.pitchMm, p.film.syncMarks, p.transport.motorId, p.transport.gearRatio, p.strobeKind, p.strobeKind === 'drum' ? [p.drum.slots, p.drum.drumRadiusMm, p.drum.slotWidthMm, p.drum.phaseDeg] : 0, p.optics.filmToLensMm, p.optics.throwMm, p.optics.gateWidthMm, p.optics.gateHeightMm, p.optics.focalMm]);
   }
 
@@ -583,7 +590,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
       o.position.set(h.x, BREADBOARD.h, h.z);
       caps.add(o);
     }
-    const npns = [54, 59].map((c, k) => onBB(tag(buildKind('npn'), { id: `npn-${k ? 'dir' : 'pul'}`, name: `Transistor 2N3904 · ${k ? 'DIR' : 'PUL'}`, category: 'control', kind: 'npn', bomId: 'npn-2n3904', notes: ['El tercero de la lista es repuesto'] }), c, 'c'));
+    const npns = [54, 59].map((c, k) => onBB(tag(buildKind('npn'), { id: `npn-${k ? 'dir' : 'pul'}`, name: `Transistor 2N4401 · ${k ? 'DIR' : 'PUL'}`, category: 'control', kind: 'npn', bomId: 'npn-2n3904', notes: ['El tercero de la lista es repuesto'] }), c, 'c'));
     const smallR = tag(new THREE.Group(), { id: 'small-resistors', name: 'Resistencias 1/2 W', category: 'control', kind: 'resistor', bomId: 'small-resistors' });
     bb.add(smallR);
     for (const [c, row] of [[16, 'h'], [18, 'b'], [52, 'a'], [57, 'a']] as const) {
@@ -810,27 +817,35 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     lens.position.z = lensMount;
     const edge = gateEdgeDistance(d, a);
     if (reels) {
-      // cuna I13: ceja sobre la cubierta con dos espigas en ranuras, placa por la cara del frente, repisa y dos cunas
+      // cuna I13 (como sale de src/fabricate/printed.ts): ceja sobre la cubierta con dos espigas, placa por el canto del
+      // frente, talón contra la pared de acrílico, repisa y una V de 90° bajo el cuerpo fijo de la lente
       const fm = a.filmMid;
       const pd = mat('plaDark');
-      const zF = edge;
-      const cradle = tag(new THREE.Group(), { id: 'lens-cradle', name: 'I13 Cuna de la lente', category: 'optica', bomId: 'print-petg', notes: ['Impresa en PETG: su ceja apoya en la cubierta con dos espigas I16 que corren ±3 mm en las ranuras (para enfocar) y el barril descansa en dos cunas'], ...st8 });
-      cradle.add(box(80, 4, zF + 4 - 6, pd, 0, -fm + 2, (6 + zF + 4) / 2), box(80, 44, 4, pd, 0, -fm - 18, zF + 2), box(64, 4, 70, pd, 0, -fm - 38, zF + 35));
-      const lr = 32.2;
-      for (const zc of [lensMount + 6, lensMount + 30]) {
-        const sh = new THREE.Shape();
-        sh.moveTo(-32, -fm - 36);
-        sh.lineTo(32, -fm - 36);
-        sh.lineTo(32, -8);
-        sh.lineTo(Math.sqrt(lr * lr - 64), -8);
-        sh.absarc(0, 0, lr, -Math.asin(8 / lr), -Math.PI + Math.asin(8 / lr), true);
-        sh.lineTo(-32, -8);
-        sh.closePath();
-        const cm = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: 4, bevelEnabled: false, curveSegments: 32 }), pd);
-        cm.position.z = zc - 2;
-        cm.castShadow = true;
-        cradle.add(cm);
-      }
+      const zF = edge + 0.5;
+      const inset = 'inset' in a.base ? (a.base as ReelsAssembly['base']).inset : 8;
+      const seat = [lensMount + LENS_YN50.seatZ[0], lensMount + LENS_YN50.seatZ[1]];
+      const cradle = tag(new THREE.Group(), { id: 'lens-cradle', name: 'I13 Cuna de la lente', category: 'optica', bomId: 'print-petg', notes: ['Impresa en PETG para la Yongnuo YN50mm F1.8N: el cuerpo fijo de la lente descansa en una V de 90°, sujeto con un cincho', 'Su ceja apoya en la cubierta con dos espigas I16 al tope de adelante de sus ranuras y su talón, en la pared de acrílico: así no cabecea con el peso de la lente', 'Se enfoca con el anillo de la lente; para el ajuste grueso, la lente se corre sobre la V'], ...st8 });
+      cradle.add(
+        box(80, 4, zF + 4 - 6, pd, 0, -fm + 2, (6 + zF + 4) / 2),
+        box(80, 44, 4, pd, 0, -fm - 18, zF + 2),
+        box(80, 8, inset + 0.5, pd, 0, -fm - 36, zF - (inset + 0.5) / 2),
+        box(80, 4, seat[1] + 2 - zF, pd, 0, -fm - 38, (zF + seat[1] + 2) / 2),
+      );
+      const vY = -(LENS_YN50.seatMm / 2) * Math.SQRT2;
+      const top = 8 - fm;
+      const sh = new THREE.Shape();
+      sh.moveTo(-40, -fm - 36);
+      sh.lineTo(40, -fm - 36);
+      sh.lineTo(40, top);
+      sh.lineTo(top - vY, top);
+      sh.lineTo(0, vY);
+      sh.lineTo(-(top - vY), top);
+      sh.lineTo(-40, top);
+      sh.closePath();
+      const vee = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth: seat[1] - seat[0], bevelEnabled: false }), pd);
+      vee.position.z = seat[0];
+      vee.castShadow = true;
+      cradle.add(vee);
       gateGroup.add(cradle);
     } else {
       // cuna bajo el barril, brazo hacia la base y placa atornillada a la cara de la pared frontal
@@ -910,7 +925,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     down(rail('b+', 4), anchorPos(bucks[0], 'OUT+'), 0xe07b26, 0.65, wires.control);
     down(rail('b+', 62), anchorPos(bucks[1], 'OUT+'), 0x7b4bb3, 0.65, wires.control);
     down(rail('b-', 4), anchorPos(bucks[0], 'OUT-'), 0x222222, 0.65, wires.control);
-    // 2N3904 → PUL− y DIR− del driver; 5 V a PUL+ y DIR+
+    // 2N4401 → PUL− y DIR− del driver; 5 V a PUL+ y DIR+
     down(hole(55, 'd'), anchorPos(dm, 'PUL-'), 0x2b8a4b, 0.65, wires.control, true);
     down(hole(60, 'd'), anchorPos(dm, 'DIR-'), 0x2a6fb5, 0.65, wires.control, true);
     down(hole(5, 'b+'), anchorPos(dm, 'PUL+'), 0xe07b26, 0.65, wires.control, true);
@@ -1000,7 +1015,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
   const SPINNING_LASER = new Set(['A06', 'A07', 'A08', 'A09']);
   /** piezas de corte láser: se extruyen los mismos contornos que salen al taller y se colocan con su marco */
   function buildStructure(st: ReelsStructure): void {
-    const bomOf: Record<SheetMaterial, string> = { mdf: 'laser-mdf', 'acrilico-3': 'laser-acrylic', 'acrilico-negro-3': 'laser-black' };
+    const bomOf: Record<SheetMaterial, string> = { mdf: 'laser-mdf', 'acrilico-base': 'laser-base', 'acrilico-3': 'laser-acrylic', 'acrilico-negro-3': 'laser-black' };
     // paredes de acrílico transparente: «Base transparente» las deja ver a través o las vuelve opacas
     const shellIds = new Set(['A01', 'A02', 'A03', 'A04']);
     const shellMat = new THREE.MeshPhysicalMaterial({ color: 0xdfeef2, roughness: 0.06, metalness: 0, transparent: true, opacity: shellTransparent ? 0.14 : 1, depthWrite: !shellTransparent, side: THREE.DoubleSide });
@@ -1019,7 +1034,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
       const geo = new THREE.ExtrudeGeometry(shapeOf(part), { depth: part.thicknessMm, bevelEnabled: false, curveSegments: 1 });
       const edges = new THREE.EdgesGeometry(geo, 25);
       const shell = shellIds.has(part.id);
-      const material = shell ? shellMat : part.material === 'acrilico-3' ? mat('acrylic') : part.material === 'acrilico-negro-3' ? mat('anod') : mat('mdf');
+      const material = shell ? shellMat : part.material === 'acrilico-3' || part.material === 'acrilico-base' ? mat('acrylic') : part.material === 'acrilico-negro-3' ? mat('anod') : mat('mdf');
       part.frames.forEach((f, k) => {
         const many = part.frames.length > 1;
         const g = tag(new THREE.Group(), {
@@ -1027,7 +1042,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
           name: many ? `${part.id} ${part.name} (${k + 1} de ${part.frames.length})` : `${part.id} ${part.name}`,
           category: part.group as PartCategory,
           bomId: bomOf[part.material],
-          notes: [part.role, `${SHEET_MATERIALS[part.material].short}, corte láser${part.glue ? ` · ${part.glue}` : ' · sin pegamento: encaja a presión'}`, `Paso ${part.step} del ensamble`],
+          notes: [part.role, `${sheetLabel(part.material, part.thicknessMm).short}, corte láser${part.glue ? ` · ${part.glue}` : ' · sin pegamento: encaja en sus ranuras'}`, `Paso ${part.step} del ensamble`],
           step: part.step,
           explode: part.explode,
         });
@@ -1085,6 +1100,8 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     const r = d.reels!;
     const st = buildReelsStructure(p, d);
     const a = st.asm;
+    // los consumibles de esta mesa (con la base de acrílico la cubierta lleva cemento para acrílico, no cola blanca)
+    SUPPLIES = new Map([...suppliesOf(assemblySteps()), ...suppliesOf(st.steps)]);
     reelAsm = a;
     reelStructure = st;
     baseBox = a.base;
@@ -1137,7 +1154,8 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     const wound: { side: THREE.Mesh; caps: THREE.Mesh[]; r: number }[] = [];
     const woundMat = new THREE.MeshStandardMaterial({ color: 0x6f8189, roughness: 0.3, transparent: true, opacity: 0.6, depthWrite: false, side: THREE.DoubleSide });
     const shaftTop = a.flangeHighY + a.flangeT + 2;
-    const deckBearingY = a.deckBearingTopY - 3.5;
+    // con la cubierta de acrílico el cubo apoya sobre una calza (I17), encima de la pista interior del 608 (ADR-0020)
+    const deckBearingY = a.deckBearingTopY - a.shims.reel - 3.5;
     const plateBearingY = (a.motor.bearingPlateY[0] + a.motor.bearingPlateY[1]) / 2;
     a.reels.forEach((q, i) => {
       const n = i + 1;
@@ -1169,6 +1187,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
       core.add(cyl(5.75, spoolBase - a.deckBearingTopY, mat('pla'), 0, (a.deckBearingTopY - spoolBase) / 2, 0, 24)); // boss sobre la pista interior
       // cianoacrilato en las dos orillas del núcleo, donde asientan las bridas
       core.add(supply('ca-reel', n, `orillas del núcleo del tambor ${n}`, (m) => [ring(m, a.coreR - 1.2, a.flangeT, 1.1), ring(m, a.coreR - 1.2, a.flangeT + gap, 1.1)]));
+      if (a.shims.reel > 0) spin.add(tagPrinted(cyl(5.75, a.shims.reel, mat('plaDark'), 0, a.deckBearingTopY - a.shims.reel / 2, 0, 24), 'I17', n, `bajo el tambor ${n}`));
       const shaftL = shaftTop - a.motor.reelShaftBottomY;
       spin.add(tagShaft(cyl(4, shaftL, mat('steel'), 0, (shaftTop + a.motor.reelShaftBottomY) / 2, 0, 16), `shaft-reel-${n}`, `Eje del tambor ${n} · Ø8 × ${cutMm('reel')} mm`, ['Pegado con epóxico al cubo del núcleo I01, con 2 mm arriba de la brida', 'Gira en el 608 de la cubierta y en el de la torre, y abajo entra en el cople del motor']));
       // epóxico en el tramo del eje que queda dentro del cubo (se ve cuando el núcleo sube)
@@ -1259,6 +1278,9 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     bar.rotation.y = -armAng;
     arm.add(bar, cyl(8, armT, mat('plaDark'), 0, (ps.armY[0] + ps.armY[1]) / 2, 0, 24), cyl(6, ps.bossTopY - ps.armY[0], mat('plaDark'), dx, (ps.bossTopY + ps.armY[0]) / 2, dz, 24));
     rot.add(arm);
+    if (a.shims.arm > 0) rot.add(tagPrinted(cyl(5.75, a.shims.arm, mat('plaDark'), 0, ps.armY[0] - a.shims.arm / 2, 0, 24), 'I18', 1, 'bajo el brazo tensor'));
+    // con la cubierta más delgada, el separador I19 entre la copa y la contracubierta (se mueve con la copa)
+    const cupSpacer = a.shims.cup > 0 ? tagPrinted(cyl(19.5, a.shims.cup, mat('plaDark'), 0, ps.cupY[1] + a.shims.cup / 2, 0, 40), 'I19', 1, 'sobre la copa del pivote') : null;
     // rodillo tensor: su eje se queda en el casquillo y la pila sube por él
     const rg = new THREE.Group();
     rg.position.set(dx, 0, dz);
@@ -1299,6 +1321,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     cupBody.position.y = ps.cupY[0] + 6 + (cupH - 6) / 2;
     (cupBody.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
     cup.add(cupBody, box(31, 6, 31, mat('plaDark'), -2, ps.cupY[0] + 3, 0));
+    if (cupSpacer) cup.add(cupSpacer);
     // sus tres espigas entran en la contracubierta con epóxico
     const pegs = cupPegs(a).map((q) => ({ x: q.x - a.pivot.x, z: q.y - a.pivot.y }));
     for (const q of pegs) cup.add(cyl(2.4, 5, mat('plaDark'), q.x, ps.cupY[1] + 2.5, q.z, 16));
@@ -1321,6 +1344,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     const hands: THREE.Object3D[] = [];
     const cones: THREE.MeshBasicMaterial[] = [];
     const range = handRangeMm(c.speedMap);
+    handRange = range;
     const halfFov = ((r.sensor.fovDeg / 2) * Math.PI) / 180;
     const sensors: THREE.Object3D[] = [];
     let solidPost = 0;
@@ -1404,7 +1428,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     fuseG.add(holder);
     fuseG.userData.anchors = { in: new THREE.Vector3(-16, 7, 0), out: new THREE.Vector3(16, 7, 0) };
     put(fuseG, a.fuse.x, floorTop, a.fuse.z);
-    const bb = put(tag(buildKind('breadboard'), el('breadboard', 'Protoboard 830 puntos', { category: 'control', kind: 'breadboard', bomId: 'breadboard-kit', notes: ['Pegada al piso con su propio adhesivo', 'Lleva el driver del LED y los cuatro 2N3904 de los dos drivers'] })), a.breadboard.x, floorTop, a.breadboard.y);
+    const bb = put(tag(buildKind('breadboard'), el('breadboard', 'Protoboard 830 puntos', { category: 'control', kind: 'breadboard', bomId: 'breadboard-kit', notes: ['Pegada al piso con su propio adhesivo', 'Lleva el driver del LED y los cuatro 2N4401 de los dos drivers'] })), a.breadboard.x, floorTop, a.breadboard.y);
     const exp = put(tag(buildKind('expansion'), el('esp32-expansion', 'Placa de expansión del ESP32', { category: 'control', kind: 'expansion', bomId: 'esp32-expansion', notes: ['Dos cinchos por sus barrenos de esquina'] })), a.expansion.x, floorTop, a.expansion.y);
     const esp = tag(buildKind('esp32'), { id: 'esp32', name: 'ESP32 DevKitC V4 («el Arduino»)', category: 'control', kind: 'esp32', bomId: 'esp32', notes: ['Lee las dos manos, el brazo tensor y las marcas; mueve los dos motores con la misma rampa y dispara el LED', 'GPIO25/26 → motor 1 · GPIO32/33 → motor 2 · GPIO27 → LED · GPIO34 ← marcas · GPIO21/22 I2C · GPIO4 → XSHUT del sensor 2'] });
     esp.position.set(0, EXPANSION.socketTop + 2.5, 0);
@@ -1427,7 +1451,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
       caps.add(o);
     }
     const npnCols = [50, 54, 58, 62];
-    npnCols.forEach((col, k) => onBB(tag(buildKind('npn'), { id: `npn-${k}`, name: `Transistor 2N3904 · ${k % 2 ? 'DIR' : 'PUL'} del motor ${k < 2 ? 1 : 2}`, category: 'control', kind: 'npn', bomId: 'npn-2n3904', notes: ['El quinto de la lista es repuesto'] }), col, 'c'));
+    npnCols.forEach((col, k) => onBB(tag(buildKind('npn'), { id: `npn-${k}`, name: `Transistor 2N4401 · ${k % 2 ? 'DIR' : 'PUL'} del motor ${k < 2 ? 1 : 2}`, category: 'control', kind: 'npn', bomId: 'npn-2n3904', notes: ['El quinto de la lista es repuesto'] }), col, 'c'));
     const smallR = tag(new THREE.Group(), { id: 'small-resistors', name: 'Resistencias 1/2 W', category: 'control', kind: 'resistor', bomId: 'small-resistors' });
     bb.add(smallR);
     for (const [col, row] of [[16, 'h'], [18, 'b'], [48, 'a'], [52, 'a'], [56, 'a'], [60, 'a']] as const) {
@@ -1480,12 +1504,13 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
       }
       const cradle = registry.get('lens-cradle')?.obj;
       if (cradle) {
-        a.lensPegs.forEach((q, k) => dowel(cradle, q, k + 3, `cuna de la lente ${k ? 'derecha' : 'izquierda'}`, (m) => [sleeve(m, 3.25, -fm + 0.3, -fm + 6.5, gateXZ(q).x, gateXZ(q).z)], 'epoxy-lens-dowels'));
-        // liga o cincho de velcro alrededor del barril, entre las dos ranuras de la cuna
-        const edge = gateEdgeDistance(d, a);
+        // las espigas van al tope de adelante de sus ranuras: ahí detienen la cuna, que la lente jala hacia el frente
+        a.lensPegs.map((q) => ({ x: q.x, y: q.y + 3.2 })).forEach((q, k) => dowel(cradle, q, k + 3, `cuna de la lente ${k ? 'derecha' : 'izquierda'}`, (m) => [sleeve(m, 3.25, -fm + 0.3, -fm + 6.5, gateXZ(q).x, gateXZ(q).z)], 'epoxy-lens-dowels'));
+        // cincho alrededor del cuerpo fijo de la lente, por las dos muescas de la V
+        const seatMid = p.optics.filmToLensMm - 5 + (LENS_YN50.seatZ[0] + LENS_YN50.seatZ[1]) / 2;
         cradle.add(supply('strap-lens', 1, null, (m) => {
-          const t = new THREE.Mesh(new THREE.TorusGeometry(33.2, 1.6, 8, 72), m);
-          t.position.z = edge + 40;
+          const t = new THREE.Mesh(new THREE.TorusGeometry(LENS_YN50.seatMm / 2 + 1.2, 1.2, 8, 72), m);
+          t.position.z = seatMid;
           return [t];
         }, { always: true }));
       }
@@ -2003,6 +2028,118 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
   // --- puntero: selección, resaltado y medición --------------------------------------------------------------------
   const ray = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
+
+  // --- dos tambores: la mano se arrastra sobre su sensor -------------------------------------------------------------
+  // sobre cada tapa hay una columna (del sensor hasta un poco más allá de su alcance) donde se agarra la mano: arriba y
+  // abajo cambia la distancia, y un clic la pone a 15 cm o la quita
+  let handRange = 350;
+  let lastHands: [HandInput, HandInput] | null = null;
+  const handListeners: ((i: 0 | 1, distanceMm: number | null) => void)[] = [];
+  let handDrag: { i: 0 | 1; x: number; y: number; moved: boolean; pointer: number; lastPx: number; distance: number } | null = null;
+  const HAND_CLICK_MM = 150;
+  const handColumns = () => (reelAsm && !assembly ? reelAsm.covers.map((c) => ({ x: c.x, z: c.z, r: c.r * 0.8, y0: reelAsm!.sensorFaceY, y1: reelAsm!.sensorFaceY + handRange + 80 })) : []);
+  /** el rayo del puntero en mm de la mesa */
+  function pointerRay(e: PointerEvent): { o: THREE.Vector3; d: THREE.Vector3 } {
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -(((e.clientY - r.top) / r.height) * 2 - 1));
+    ray.setFromCamera(ndc, camera);
+    const o = root.worldToLocal(ray.ray.origin.clone());
+    const d = root.worldToLocal(ray.ray.origin.clone().add(ray.ray.direction)).sub(o).normalize();
+    return { o, d };
+  }
+  /** ¿el puntero cae en la columna de una mano? (intersección del rayo con un cilindro vertical) */
+  function handAt(e: PointerEvent): 0 | 1 | null {
+    const { o, d } = pointerRay(e);
+    let best: { i: 0 | 1; t: number } | null = null;
+    handColumns().forEach((c, i) => {
+      const ox = o.x - c.x;
+      const oz = o.z - c.z;
+      const A = d.x * d.x + d.z * d.z;
+      const B = 2 * (ox * d.x + oz * d.z);
+      const C = ox * ox + oz * oz - c.r * c.r;
+      let ts: number[];
+      if (A < 1e-9) ts = C <= 0 ? [(c.y1 - o.y) / d.y] : [];
+      else {
+        const disc = B * B - 4 * A * C;
+        if (disc < 0) return;
+        ts = [(-B - Math.sqrt(disc)) / (2 * A), (-B + Math.sqrt(disc)) / (2 * A)];
+        // desde arriba el rayo entra por la tapa de la columna
+        if (Math.abs(d.y) > 1e-9) {
+          const tc = (c.y1 - o.y) / d.y;
+          const px = o.x + d.x * tc - c.x;
+          const pz = o.z + d.z * tc - c.z;
+          if (tc > 0 && px * px + pz * pz <= c.r * c.r) ts.push(tc);
+        }
+      }
+      for (const t of ts.sort((a, b) => a - b)) {
+        if (t <= 0) continue;
+        const y = o.y + d.y * t;
+        if (y >= c.y0 - 1 && y <= c.y1 + 1) {
+          if (!best || t < best.t) best = { i: i as 0 | 1, t };
+          break;
+        }
+      }
+    });
+    return (best as { i: 0 | 1; t: number } | null)?.i ?? null;
+  }
+  /** distancia de la mano al sensor bajo el puntero: el rayo corta un plano vertical por el eje del tambor, de frente a la cámara */
+  function handDistance(e: PointerEvent, i: 0 | 1): number | null {
+    const c = handColumns()[i];
+    if (!c) return null;
+    const { o, d } = pointerRay(e);
+    const n = new THREE.Vector3(d.x, 0, d.z);
+    if (n.lengthSq() < 0.02) return null;
+    n.normalize();
+    const den = d.dot(n);
+    if (Math.abs(den) < 1e-6) return null;
+    const t = (new THREE.Vector3(c.x, 0, c.z).sub(o).dot(n)) / den;
+    return o.y + d.y * t - c.y0;
+  }
+  const emitHand = (i: 0 | 1, mm: number | null) => {
+    for (const cb of handListeners) cb(i, mm);
+  };
+  canvas.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (measureOn || e.button !== 0) return;
+      const i = handAt(e);
+      if (i === null) return;
+      // la mano manda: el orbitador no se entera de este arrastre
+      e.stopImmediatePropagation();
+      controls.enabled = false;
+      canvas.setPointerCapture(e.pointerId);
+      handDrag = { i, x: e.clientX, y: e.clientY, moved: false, pointer: e.pointerId, lastPx: e.clientY, distance: lastHands?.[i]?.present ? lastHands[i].distanceMm : HAND_CLICK_MM };
+    },
+    { capture: true },
+  );
+  canvas.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!handDrag || e.pointerId !== handDrag.pointer) return;
+      e.stopImmediatePropagation();
+      if (!handDrag.moved && Math.hypot(e.clientX - handDrag.x, e.clientY - handDrag.y) < 5) return;
+      handDrag.moved = true;
+      // desde un costado manda el plano vertical; desde arriba, el movimiento vertical del puntero (1 px = 1 mm)
+      const dd = handDistance(e, handDrag.i) ?? handDrag.distance - (e.clientY - handDrag.lastPx);
+      handDrag.lastPx = e.clientY;
+      handDrag.distance = Math.max(5, dd);
+      emitHand(handDrag.i, handDrag.distance > handRange + 40 ? null : handDrag.distance);
+    },
+    { capture: true },
+  );
+  const endHandDrag = (e: PointerEvent) => {
+    if (!handDrag || e.pointerId !== handDrag.pointer) return;
+    e.stopImmediatePropagation();
+    const g = handDrag;
+    handDrag = null;
+    controls.enabled = true;
+    if (canvas.hasPointerCapture(e.pointerId)) canvas.releasePointerCapture(e.pointerId);
+    down = null;
+    // un clic sin arrastrar pone la mano a 15 cm o la quita
+    if (!g.moved) emitHand(g.i, lastHands?.[g.i]?.present ? null : HAND_CLICK_MM);
+  };
+  canvas.addEventListener('pointerup', endHandDrag, { capture: true });
+  canvas.addEventListener('pointercancel', endHandDrag, { capture: true });
   let down: [number, number] | null = null;
   let measureOn = false;
   let measurePts: THREE.Vector3[] = [];
@@ -2048,7 +2185,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     requestAnimationFrame(() => {
       hoverPending = false;
       const { id } = pick(e);
-      canvas.style.cursor = measureOn ? 'crosshair' : id ? 'pointer' : '';
+      canvas.style.cursor = measureOn ? 'crosshair' : handAt(e) !== null ? 'ns-resize' : id ? 'pointer' : '';
       if (id !== hoverId) {
         hoverId = id;
         refreshSelection();
@@ -2259,6 +2396,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
     P.dancerArm.rotation.y = -dancerRad;
     P.dancerSpin.rotation.y = state.phiMm / a.dancerR;
     const hands = state.reel?.hands;
+    lastHands = hands ?? null;
     P.hands.forEach((h, i) => {
       const hi = hands?.[i];
       h.visible = !!hi?.present;
@@ -2344,6 +2482,7 @@ export function createMechScene(canvas: HTMLCanvasElement, overlay?: HTMLElement
       for (const cb of measureListeners) cb(null, 0);
     },
     onMeasure: (cb) => void measureListeners.push(cb),
+    onHandDrag: (cb) => void handListeners.push(cb),
     setLabels(on) {
       labelsOn = on;
     },

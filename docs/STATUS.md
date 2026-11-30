@@ -25,12 +25,12 @@ Actualizado: 5/11/2026. Puente entre sesiones: la siguiente arranca leyendo este
 | Impresión con color gestionado | Implementado: PDF con perfil sRGB incrustado (ICCBased, validado con littleCMS), imágenes sin pérdida, página de colores del material, texto con acentos (WinAnsi), prueba de color de dos hojas y MP4 de vista previa; `scripts/imprimir.mjs` | `src/export/icc.ts`, `src/export/pdf.ts`, `impresion/` (no versionado) |
 | Lista de compras en su página | Implementado (`compras.html`): totales por proveedor, renglones por tipo con miniatura 3D, detalle con la pieza en 3D a escala, precios en UNIT, Amazon y MercadoLibre, qué revisar antes de pagar, renglones fuera de la compra y comprados guardados en el navegador, CSV e impresión. Enlaza al simulador (`?bom=`) y el simulador a ella | `src/compras/*`, `capturas/compras.png` |
 | Dos tambores con la mano (ADR-0011) | Implementado: recorrido abierto entre dos tambores con radio que crece al enrollar, colas transparentes, brazo tensor y AS5600; programa del ESP32 (`ReelController`: dos sensores de mano, filtro, espera, rampa de 2 m/s², frenado antes del final, paro con un fotograma centrado, dos manos, invitar, regresar sola); destello de 0,1 mm / v y cuadro fijo a 200 Hz; mesa de 394 × 268 mm con la electrónica dentro y a la vista (ADR-0012); escena 3D con tambores que giran y se llenan, tapas, sensores, conos y la mano del visitante; laboratorio con la planta de los tambores; lista de compras propia (`compras.html?demo=tambores`, `docs/COMPRAS-TAMBORES.md`) | `src/mech/reels.ts`, `reels.test.ts`, `capturas/tambores*.png` |
-| Mesa de dos tambores sin tornillos (ADR-0012) | Implementado: la estructura se calcula desde el ensamble (`buildReelsStructure`): piso y cubierta doble de MDF de 5,5 mm y paredes de acrílico transparente de 3 mm atrapadas en ranuras del MDF (una prueba recorre las aristas: ninguna pieza se encima y entre acrílicos solo queda su holgura de 0,1 mm), tapa trasera de acrílico con cuñas, cuatro patas de hule bajo el piso (sin marcarlas: el láser marca la cara de adentro), torres de los motores, marco y topes de la fuente, tapas y bridas de acrílico, ventana de acrílico negro y piezas de prueba. 16 piezas impresas en PETG modeladas con manifold-3d y revisadas con `checkPrint`. `npm run fabricar` escribe DXF R12, SVG y PDF 1:1 por hoja, los STL, el README con los textos para los talleres y un ZIP en `public/fabricacion/tambores/`. Cantidades de taller (`quantities.ts`); los costos estimados, en privado (`private/costos/`). En el simulador, *Ensamble sin tornillos* tiene 12 pasos con explosión (`?ensamble=N&explosion=x`). La página de compras tiene la pestaña *Taller* | `src/mech/structure.ts`, `src/fabricate/printed.ts`, `src/fabricate/quantities.ts`, `src/fabricate/shops.ts`, `scripts/fabricar.mjs`, `structure.test.ts`, `printed.test.ts`, `capturas/tambores-ensamble*.png` |
+| Mesa de dos tambores sin tornillos (ADR-0012) | Implementado: la estructura se calcula desde el ensamble (`buildReelsStructure`): piso y cubierta doble de MDF de 5,5 mm y paredes de acrílico transparente de 3 mm atrapadas en ranuras del MDF (una prueba recorre las aristas: ninguna pieza se encima y entre acrílicos solo queda su holgura de 0,1 mm), tapa trasera de acrílico con cuñas, cuatro patas de hule bajo el piso (sin marcarlas: el láser marca la cara de adentro), torres de los motores, marco y topes de la fuente, tapas y bridas de acrílico, ventana de acrílico negro y piezas de prueba. 16 piezas impresas en PETG modeladas con manifold-3d y revisadas con `checkPrint`. `npm run fabricar` escribe DXF R12, SVG y PDF 1:1 por hoja, los STL, el README con los textos para los talleres y un ZIP en `public/fabricacion/tambores/`. Cantidades de taller (`quantities.ts`); los costos estimados, en privado (`private/costos/`). En el simulador, *Ensamble sin tornillos* tiene 12 pasos con explosión (`?ensamble=N&explosion=x`). La página de compras tiene la pestaña *Taller*. Versión con piso, cubierta y torres de acrílico de 5 mm y separador I19 bajo la copa, o de 6 mm con calzas I17/I18 (ADR-0020, `--base=acrilico [--espesor=]`, `?base=acrilico`); ranuras con holgura de 1 mm a lo largo y 0,3/0,2 mm a lo ancho | `src/mech/structure.ts`, `src/fabricate/printed.ts`, `src/fabricate/quantities.ts`, `src/fabricate/shops.ts`, `scripts/fabricar.mjs`, `structure.test.ts`, `printed.test.ts`, `capturas/tambores-ensamble*.png` |
 | Comentarios sobre las piezas (ADR-0014) | Implementado: con una pieza seleccionada, *Comentar esta pieza* abre un issue de GitHub ya escrito (pieza, tipo, paso del ensamble y enlace a la vista). El visor lee los issues con la API pública y los muestra sobre su pieza: panel de la pieza, insignia en el navegador, paso del ensamble y grupo *Comentarios* del panel lateral, con sus respuestas. Sin servidor: el hilo vive en GitHub | `src/feedback/issues.ts`, `src/ui/sim/feedback.ts`, `issues.test.ts`, `capturas/tambores-comentarios.png` |
-| Conexiones y prueba de la electrónica (ADR-0015) | Implementado: `electronica.html`, abierto desde el paso 2 del ensamble. Diez pasos para cablear en banco y probar por partes (fuente, reguladores, ESP32, cada motor, sensores I2C, sensor de marcas, driver del LED y LED), con cada pieza en su agujero de la protoboard y cada cable de punta a punta. El banco en 3D usa las piezas del catálogo; cada pieza muestra sus datos eléctricos y con qué se une cada pin. Una prueba compara el montaje con el esquema, con los rieles de la protoboard enteros o partidos. Programa de prueba para el ESP32 que compila con `arduino-cli`. Sin probar todavía en la mesa real | `src/elec/wiring.ts`, `bench.ts`, `page.ts`, `wiring.test.ts`, `public/electronica/prueba-banco/` |
+| Conexiones y prueba de la electrónica (ADR-0015) | Implementado: `electronica.html`, abierto desde el paso 2 del ensamble. Diez pasos para cablear en banco y probar por partes (fuente, reguladores, ESP32, cada motor, sensores I2C, sensor de marcas, driver del LED y LED), con cada pieza en su agujero de la protoboard y cada cable de punta a punta. El banco en 3D usa las piezas del catálogo; cada pieza muestra sus datos eléctricos y con qué se une cada pin. Una prueba compara el montaje con el esquema, con los rieles de la protoboard enteros o partidos. Programa de prueba para el ESP32 que compila con `arduino-cli`. Segundo montaje en `electronica.html?prueba=motores` (ADR-0018): la prueba de los dos motores con la LILYGO T7-S3 y transistores 2N4401, en cuatro pasos y con su propio programa. Sin probar todavía en la mesa real | `src/elec/wiring.ts`, `bench.ts`, `page.ts`, `wiring.test.ts`, `public/electronica/prueba-banco/`, `public/electronica/prueba-motores-t7s3/` |
 | Bitácora en el repositorio (ADR-0016) | Implementado y corriendo en GitHub desde el 22-nov-2026 (falta estrenar las fotos): `bitacora/bitacora.json` guarda cada issue con sus respuestas y las fotos de `bitacora/fotos/` (ligadas por el número de su nombre). Lo escribe `npm run bitacora` y una acción de GitHub después de cada push, que además pone cada foto nueva en su issue. El visor lee primero ese archivo y encima lo que diga GitHub; muestra las fotos junto al comentario | `scripts/bitacora.mjs`, `.github/workflows/bitacora.yml`, `src/feedback/issues.ts`, `issues.test.ts` |
 | Espacio interior del loop | Implementado: `interiorClearance` mide fondo y ancho reales dentro del loop y `deriveProject` marca error si la linterna o el tambor no caben | `src/mech/path.ts`, `project.test.ts` |
-| Pruebas y capturas | 149 pruebas en verde; `npm run captura` produce las vistas sin errores de consola | `npm test`, `capturas/report.json` |
+| Pruebas y capturas | 154 pruebas en verde; `npm run captura` produce las vistas sin errores de consola | `npm test`, `capturas/report.json` |
 
 ## Decisiones tomadas (ADR en docs/adr)
 
@@ -57,6 +57,174 @@ prueba revisa que quepa sin mover el marco ni los topes). El S8050 de UNIT era d
 TO-92. La tira de pines, en escuadra. Las resistencias, de 1/2 W. La varilla, de acero 1045 sin cromar de 60 cm. Los
 608 se piden en Amazon. El cable dúplex de 18 AWG, el fusible, los cinchos y la cinta son de Steren. El ESP32, la protoboard y
 los jumpers ya los tenía Eric; la placa de expansión queda como opcional.
+
+**Pedido de UNIT revisado (23-nov-2026):** Eric mandó las capturas de lo que pidió. En la captura la fuente se leía como
+LRS-150-24 (con selector de 115 / 230 V), pero la etiqueta de la que llegó dice LRS-150F-24, de entrada automática
+(foto del 24-nov-2026): no hay selector que mover y la lista y el visor siguen con la LRS-150F-24 (issue #13, cerrado). No vienen los 2N3904 (issue #14) y solo hay tres
+resistencias de 1 kΩ (issue #9). Faltan también los jumpers macho-hembra (la lista apunta ahora a los de 30 cm de la misma
+ficha que los hembra-hembra) y el cable de 18 AWG de Steren, que sube a 4 m: son 18 tramos. La lista suma un arco con
+segueta para cortar la varilla. Eric ya tiene la lente, los dos VL53L4CD y la impresión que faltaba (issue #1, cerrado).
+Del fusible, los cinchos y la cinta de Steren no hay confirmación.
+La lente es una Yongnuo YN50mm F1.8N de montura Nikon F: las tiendas le dan Ø74 mm y la cuna I13 se imprimió para Ø64
+(issue #15, falta medirla). La lista suma además soldadura, una lima y dos prensas; los 608 ya están en el taller.
+
+**Cuna de la lente y prueba de motores (24-nov-2026):** la cuna I13 se rehízo para la Yongnuo YN50mm F1.8N (ADR-0017):
+una V de 90° bajo el cuerpo fijo de la lente, calculada para 72 mm supuestos, un talón contra la pared de acrílico y las
+espigas al tope de adelante de sus ranuras. El archivo está en `impresion-3d/reposicion/I13-cuna-lente-1-pieza.stl`; con
+la medida real se regenera con `npm run fabricar -- --lente=<mm> --faltan=I13:1`. Falta imprimirla y probarla con la
+lente (issue #15). Para probar los motores con la LILYGO T7-S3 que Eric tiene a la mano hay un programa aparte,
+`public/electronica/prueba-motores-t7s3/` (pines 14 y 13 para el motor 1, 12 y 7 para el motor 2). Compila; falta correrlo.
+
+**Transistores 2N4401 y prueba de motores en el visor (24-nov-2026, ADR-0018):** Eric compró en Steren transistores
+2N4401, que tienen las mismas patas E-B-C que el 2N3904 previsto: el visor, el modelo y la lista de compras ya los
+nombran (issue #14). El visor de conexiones tiene un segundo montaje, `electronica.html?prueba=motores`: cuatro pasos
+para girar un motor y después los dos con la T7-S3, con un transistor en cada señal, los 5 V del USB de la placa en
+PUL+ y DIR+ y los drivers en 1,00 A. Resistencias y transistores van en los agujeros del montaje completo. Una prueba
+revisa que el montaje arme su esquema y que el programa use los mismos pines. Falta probarlo en la mesa, y que Eric
+decida si la T7-S3 será la placa de la obra: el montaje completo sigue con el ESP32 DevKitC.
+Ese mismo día Eric reportó que con la T7-S3 y los transistores no funcionó nada (sin más detalle) y pidió probar con
+un Arduino de 5 V y sin transistores: hay un tercer programa, `public/electronica/prueba-motores-arduino/` (pines 2 y 3
+para el motor 1, 4 y 5 para el motor 2, directo a PUL+ y DIR+, con GND a PUL− y DIR−). Compila para Uno, Nano y Mega;
+El visor no dibuja esta conexión. Con el Arduino Uno tampoco se movió el motor. En las fotos de Eric el cableado
+coincide con el programa (2 a PUL+, 3 a DIR+, los dos GND a PUL− y DIR−, ENA libre, interruptores en 1,00 A y 3200
+pulsos, 24 V medidos), así que la causa sigue sin encontrarse: falta saber si el eje queda frenado, de qué color está
+el LED del driver y si los pares de bobinas del cable del motor son azul con rojo y verde con negro, como están
+conectados. Para separar la falla, el programa ahora mueve los dos motores solo al arrancar, enciende el LED «L»
+mientras manda pulsos y tiene el comando `v`, que deja las salidas en 5 V para medirlas en los bornes del driver.
+Como Eric prueba con un solo motor y le sirvió el LED, hay un cuarto programa, `public/electronica/prueba-un-motor-arduino/`
+(solo pines 2 y 3): repite la vuelta cada 3 s sin monitor serie, y el LED «L» destella en espera y queda fijo mientras
+salen pulsos. Compila para Uno, Nano y Mega. Con él tampoco giró el motor, y Eric dejó los motores en pausa para probar
+el LED con el mismo Arduino: `public/electronica/prueba-led-arduino/` (pin 8 a LIN del IR2101 y GND a la tierra del
+circuito; lo demás, como los pasos 2, 8 y 9 del visor, sin ESP32 ni regulador de 5 V). Trae los comandos `g` y `l` de
+la prueba de banco, repite solo los destellos y usa el LED «L» igual. Compila para Uno, Nano y Mega; falta correrlo.
+El 25-nov Eric dejó la prueba del LED en espera y volvió al motor 1. Lo siguiente es medir con el multímetro, con la
+fuente desenchufada y en las puntas que entran a los bornes del driver, qué cables del motor forman cada bobina (unos
+2 Ω): el cable trae el orden negro, rojo, verde, azul, y si los pares resultan negro con rojo y verde con azul, la
+conexión actual (azul y rojo en A, verde y negro en B) cruza las bobinas y explica que nada se mueva con ningún
+controlador. Después, con 24 V y sin Arduino, el eje debe quedar frenado.
+Antes de medir las bobinas apareció el síntoma que faltaba: con la fuente encendida, Eric no ve ningún LED encendido en
+el driver, y el verde (PWR) debe quedar fijo siempre que le llegan los 24 V. Sin él, el driver está apagado y eso
+explica que nada se mueva. En sus fotos la polaridad está bien en los dos extremos (rojo de +V de la fuente a +V del
+driver, negro de −V a GND), así que primero se miden los 24 V en los tornillos +V y GND del propio driver: si llegan y
+no hay LED, el driver no sirve y se prueba con el otro; si no llegan, el cable o el conector verde no hacen contacto.
+**Resuelto el 25-nov-2026:** era el driver. Con el otro DM542 encendió el LED y el motor giró con el Arduino Uno y
+`prueba-un-motor-arduino/`. Queda un solo DM542 que sirve y la mesa necesita dos: cada tambor lleva su motor con
+velocidad propia (el que suelta se corrige con el brazo tensor, ADR-0011). Con los dos motores en un mismo driver
+girarían idénticos y, a media película, sobrarían unos 6 a 7 cm de película floja, más de lo que absorbe el brazo.
+Falta reponer un DM542 (o reclamarlo en garantía) y repetir la prueba del segundo motor con el driver bueno.
+Todo quedó en el ADR-0019, con el orden de diagnóstico para cuando un motor no se mueve.
+Para probar las velocidades de la obra con el motor que ya gira hay un quinto programa,
+`public/electronica/prueba-velocidad-arduino/` (mismos pines 2 y 3). Recorre 6, 15, 24 y 30 fps (40, 100, 160 y
+200 rpm del núcleo, 9 cuadros por vuelta) con la rampa de 2 m/s². En cada una da 3 vueltas, regresa y mide el ritmo
+real de pulsos en el tramo constante. Comandos: `f fps [vueltas]`, `c fps` (sin parar, para escuchar el motor) y `m`
+(de 30 a 40 fps, para ver el margen sin carga). Compila para Uno, Nano y Mega; falta correrlo.
+Para comparar cómo se siente la mano con cada sensor hay dos programas gemelos, `public/electronica/prueba-mano-vl53l0x/`
+(el de UNIT, VIN a 5V) y `public/electronica/prueba-mano-vl53l4cd/` (el de SparkFun, a 3.3V y sin las resistencias
+internas del Arduino en SDA y SCL). Usan las bibliotecas de Pololu y solo difieren en el sensor: 50 lecturas por
+segundo y desde 3 cm el de UNIT; 100 por segundo y desde 1 mm el de SparkFun. Copian el modelo (tabla de 35 cm a
+3 cm, filtro de 60 ms, 150 ms de espera, rampa de 2 m/s²) y al quitar la mano frenan hasta quedar en un cuadro. El
+pulso pasa al pin 10 (12 en el Mega): lo genera el Timer1, así que leer el sensor no le quita ritmo al motor.
+Comandos: `e` (3 s de lecturas con la mano quieta: lecturas por segundo, promedio, ruido y perdidas), `g` (números
+para el Serial Plotter) y `d` (sentido). La rampa y el paro en el cuadro se simularon en la computadora; compilan
+para Uno, Nano y Mega, y falta correrlos.
+**28-nov-2026:** Eric los corrió con los SparkFun: sin mano el motor a veces avanzaba un poco, y pasando los 35 cm
+hacía cosas raras. Las causas fueron dos:
+- **Un error mío.** «ahora» se tomaba antes de leer el sensor y la marca de la mano después. Si el milisegundo cambiaba
+  en medio, la resta sin signo daba un número enorme y una sola lectura suelta saltaba la espera de 150 ms.
+- **El VL53L4CD es laxo de fábrica:** da por buena una lectura con sigma de hasta 40 mm.
+
+En la mesa simulada, la lógica del 25-nov arrancó sola 8 veces en 20 s de lecturas fantasma; la corregida, ninguna.
+Los dos programas de un sensor ahora:
+- restan los tiempos con signo;
+- en el SparkFun piden sigma de 15 mm o menos y leen cada 20 ms;
+- usan la mediana de 3 lecturas;
+- toman la película con la mano a 35 cm, durante 150 ms y en al menos 5 lecturas;
+- la sueltan al pasar de 40 cm o tras 100 ms sin verla (histéresis).
+
+Con esas mismas reglas hay un programa nuevo, `public/electronica/prueba-tambores-arduino/`: dos motores, dos
+SparkFun y la película de 5 s simulada.
+- **Película:** grosor 0,217 mm, colas del modelo y 120 cuadros. Cada motor sigue los pulsos que pide su tambor según
+  la película enrollada: a 24 fps, de 151 a 160 rpm.
+- **Comportamiento:** frena al final con el último cuadro centrado, se detiene en un cuadro y manda la primera mano.
+- **Pulsos:** el Timer1 lleva un canal por motor (pines 10 y 9, DIR en 3 y 5).
+- **Sensores:** el SHUT del sensor 2 va al pin 4 (el sensor 1 pasa a 0x2A). Al arrancar calibra 3 s sin manos e ignora
+  los reflejos que se repiten.
+- **Comandos:** `1` y `2` dan una vuelta de prueba de cada motor; `v` muestra las lecturas crudas.
+
+Se probó en la computadora con el `.ino` compilado tal cual, junto a un Timer1 y sensores simulados:
+- los pulsos que contaría cada driver coinciden con los del programa;
+- se detiene exacto en el cuadro, incluido el 120;
+- ningún pulso se corta al cambiar de sentido.
+
+No se ha corrido en la mesa. Falta llevar la histéresis y la tolerancia a huecos al modelo (`ReelController`).
+
+**28-nov-2026, más tarde:** un motor que giraba empezó a vibrar. Eric sospecha del orden de los cables y pidió probar
+sin reconectar nada. Hay dos programas nuevos con los pines de `prueba-tambores` (10/3 y 9/5), sin sensores:
+- `public/electronica/prueba-velocidad-tambores-arduino/`: cada motor por separado, primero una vuelta lenta de ida y
+  regreso a 20 rpm y luego 6, 15, 24 y 30 fps con la rampa; al final, los dos juntos. Cada prueba termina exacta en la
+  marca del eje.
+  - Si vibra ya en la vuelta lenta, son los cables de las bobinas o el driver.
+  - Si solo falla a 24 o 30 fps, le falta fuerza.
+  - Comandos: `1`, `2` y `d` (elegir motor), `f`, `c`, `m` (margen hasta 40 fps), `a` (la rampa) y `v` (multímetro).
+- `public/electronica/prueba-manos-simuladas-arduino/`: el modelo de `prueba-tambores` con un guion en vez de sensores
+  (mano 1 y mano 2 a 35, 15 y 3 cm, y las dos juntas), para revisar el sentido de giro. Con la mano 1 los dos ejes
+  giran en sentido horario vistos desde arriba; con la mano 2, antihorario (ADR-0019). Los comandos `1 cm [s]` y
+  `2 cm [s]` ponen una mano a mano.
+
+En la simulación de los motores apareció un defecto del modelo: al frenar a un cuadro, la película llegaba con
+velocidad, se pasaba del cuadro casi 2 mm y regresaba, y el motor daba un tirón de unos 20 pulsos hacia atrás.
+`prueba-tambores` y `prueba-manos-simuladas` ya frenan con la distancia que quedará después de cada paso, y ahí se
+detienen sin regresar. Falta el mismo cambio en `ReelController`: con los pasos de 16 ms del visor se pasa hasta 14 mm.
+Los dos programas compilan para Uno, Nano y Mega, y no se han corrido en la mesa.
+Eric los probó el mismo día: los dos motores ya giran en el mismo sentido. Sigue poniendo la estructura con los cables
+de los sensores. Para revisarlos ahí está `public/electronica/prueba-sensores-arduino/`, que lee los cuatro a la vez:
+- las dos manos;
+- el AS5600 del brazo tensor: ángulo, imán y cero;
+- el F249: tapado o libre, la cuenta de marcas y los rebotes.
+
+La prueba con película queda para después. El AS5600 no marca el final de la película: mide el brazo tensor. Los extremos salen de contar cuadros. Falta
+decidir cómo encuentra la obra el cuadro 1 al encender (ADR-0011 lo deja sin modelar). Lo propuesto es buscar despacio la
+cola transparente con el sensor de marcas, con el AS5600 como paro de seguridad si la película se tensa de más.
+
+Eric probó los sensores con `prueba-sensores-arduino` y pasó al LED de 10 W. Preguntó si hace falta el IR2101, porque
+antes había encendido LEDs solo con un MOSFET. Con el Arduino no hace falta: el IRLZ44N es de nivel lógico y con 5 V en la
+compuerta da sus 25 mΩ. `public/electronica/prueba-led-arduino/` va ahora sin IR2101 ni regulador de 12 V. El pin 8 va a
+la compuerta por 220 Ω, con 10 kΩ de la compuerta a tierra; el LED va con su resistencia de 3,3 Ω entre los 24 V con
+fusible y el drenador. El IR2101 queda en el diseño solo si la placa final es de 3,3 V (ADR-0019). Compila para Uno,
+Nano y Mega. Eric lo probó el mismo día: el LED enciende solo con el MOSFET, pero da poca luz. Es lo esperado: con
+destellos de 100 µs a 24 por segundo hay luz el 0,24 % del tiempo (el diseño pide 0,28 %, ADR-0011). Aunque cada destello
+lleva 4 veces la corriente nominal, el ojo ve en promedio cerca del 1 % de la luz del LED encendido fijo. Para revisar
+que el destello lleve sus 3,6 A, el programa trae el comando `m`: 200 destellos por segundo y el multímetro en la
+resistencia de 3,3 Ω (unos 245 mV). Cuánta luz da de verdad se sabrá proyectando con la lente y la película en la
+oscuridad. Si falta luz, la palanca principal es alargar el destello: el criterio de 0,1 mm de borrón en la película
+da unos 3 mm en una imagen de 1 m, y con 0,3 mm habría tres veces más luz.
+
+**Base de acrílico y holguras (30-nov-2026, ADR-0020):** al armar la mesa de MDF, paredes y torres entraron en el piso
+y la cubierta a martillazos y casi no salen. Cada ranura medía justo el espesor nominal y el largo de su pestaña, y los
+materiales reales son un poco más gruesos. Desde ahora las ranuras son 1 mm más largas que su pestaña y 0,3 mm más
+anchas en acrílico (0,2 en MDF).
+
+Eric va a cortar en acrílico transparente solo piso, cubierta y torres, y eligió 5 mm. La versión de acrílico conserva
+las paredes, la tapa trasera, las tapas, las bridas y todas las piezas impresas del MDF:
+- el alto de adentro sigue en 108,5 mm y la mesa baja a 123,5;
+- un separador impreso de 1 mm (I19) baja la copa del pivote, para que el brazo tensor quede a la altura de la película;
+- los tambores quedan 0,5 mm más arriba, dentro del margen de sus bridas;
+- las pestañas de arriba de las paredes y de la tapa trasera se liman 1 mm, porque asomarían sobre la cubierta de 10 mm;
+- los 608 y los ejes de las guías entran deslizantes con epóxico;
+- la torre se arma completa antes de bajarla;
+- la cubierta se pega con cemento para acrílico.
+
+Con 6 mm (`--espesor=6`) también sirve, con dos calzas (I17 e I18) en lugar del separador. `npm run fabricar -- --base=acrilico`
+escribe `public/fabricacion/tambores-acrilico/`: 13 piezas en una hoja, el marco, los topes y las cuñas aparte como
+opcionales (sus ranuras aceptan los de MDF), y el separador. Los tramos de varilla ya cortados sirven. El visor la muestra
+con `?base=acrilico` o con el selector del ensamble. El paquete de MDF se regeneró con las holguras nuevas. El de acrílico
+se publicó en el sitio el 30-nov-2026 para que el taller baje el ZIP. El de 6 mm queda al lado
+(`fabricacion/tambores-acrilico-6mm/`), y el selector del ensamble cambia entre MDF, acrílico de 5 y acrílico de 6.
+
+La simulación con las manos estaba, pero en el ensamble no hay película ni manos y sus controles quedaban abajo del panel. Ahora
+«▶ Simular con las manos» (o la vista «Manos») cierra el ensamble, y cada mano se arrastra en el modelo sobre su tambor. Un
+letrero dice qué lee cada sensor y qué hace la película. Probado con el puntero: a 16 cm la película va a 23 fps, a 9 cm a
+27, y al quitar la mano se queda en un cuadro. Nada de la versión de acrílico se ha cortado ni armado.
 
 **Armado y reposición de impresas (17-nov-2026):** al armar faltaba al menos un núcleo de tambor. El servicio de
 impresión imprimió una copia de cada STL sin ver las cantidades. Desde ahora cada STL trae todas las copias de su pieza,

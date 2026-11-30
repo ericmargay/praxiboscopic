@@ -10,6 +10,7 @@ import { PETG_G_CM3, type PrintedPart } from './printed';
 /** cama del láser donde se acomodan las piezas (mm): hojas de 90 × 60 cm con margen; el acrílico negro va en un retazo */
 export const SHEET_BED: Record<SheetMaterial, { label: string; widthMm: number; heightMm: number }> = {
   mdf: { label: 'MDF de 5,5 mm de 90 × 60 cm', widthMm: 870, heightMm: 570 },
+  'acrilico-base': { label: 'acrílico transparente de 5 mm de 90 × 60 cm', widthMm: 870, heightMm: 570 },
   'acrilico-3': { label: 'acrílico transparente de 3 mm de 90 × 60 cm', widthMm: 870, heightMm: 570 },
   'acrilico-negro-3': { label: 'retazo de acrílico negro de 3 mm de 30 × 20 cm', widthMm: 300, heightMm: 200 },
 };

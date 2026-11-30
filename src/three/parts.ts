@@ -6,7 +6,7 @@
 // Convención: el origen de cada pieza está en el centro de su cara de apoyo (abajo), salvo que el tipo diga otra cosa.
 // Las medidas marcadas `approx` no vienen de una hoja de datos: hay que confirmarlas con la pieza en mano.
 import * as THREE from 'three';
-import { PSU_MM } from '../mech/assembly';
+import { LENS_YN50, PSU_MM } from '../mech/assembly';
 
 export type PartCategory = 'estructura' | 'transporte' | 'manos' | 'pelicula' | 'optica' | 'control' | 'potencia' | 'cableado' | 'consumibles';
 
@@ -279,6 +279,29 @@ function buildEsp32(): THREE.Group {
   }
   return g;
 }
+// --- LILYGO T7-S3 V1.1 ----------------------------------------------------------------------------------------------
+/**
+ * 39 × 31 mm (wiki de LILYGO), con dos hileras de 10 pines por lado a 2,54 mm: las interiores a 22,86 mm entre sí y las
+ * exteriores a 27,94. `x0` es el primer pin de cada hilera, junto a la antena (+x); el resto sale de su mapa de pines.
+ * Vista por arriba con la antena arriba, el lado derecho (botón Boot) es +z.
+ */
+export const T7S3 = { l: 39, w: 31, inner: 22.86, outer: 27.94, x0: 11.9 } as const;
+function buildT7S3(): THREE.Group {
+  const { l, w, inner, outer, x0 } = T7S3;
+  const g = group(box(l, 1.6, w, mat('pcbBlack'), 0, 0.8, 0));
+  // módulo ESP32-S3-WROOM-1 (18 × 25,5 mm) con su blindaje; la antena llega al borde +x
+  g.add(box(25.5, 0.8, 18, mat('pcbBlack'), l / 2 - 12.75, 2, 0));
+  g.add(box(17.9, 2.3, 16.2, mat('tin'), 3.35, 3.55, 0));
+  g.add(box(8.4, 3.2, 8.6, mat('tin'), -16.1, 3.2, 3.2)); // USB-C, un poco hacia el lado del botón Boot
+  g.add(box(3, 1.6, 3, mat('black'), -17.5, 2.4, 11), box(3, 1.6, 3, mat('black'), -15.1, 2.4, -12.5)); // Boot y Reset
+  g.add(box(2.6, 1.4, 6.5, mat('tin'), -17, 2.3, -6)); // interruptor
+  // cuatro hileras de 10 pines hacia abajo
+  for (const z of [-outer / 2, -inner / 2, inner / 2, outer / 2]) {
+    g.add(box(25.4, 2.5, 2.5, mat('header'), x0 - 4.5 * PITCH, -1.25, z));
+    g.add(instanced(new THREE.BoxGeometry(0.64, 6, 0.64), mat('tin'), Array.from({ length: 10 }, (_, k) => [x0 - k * PITCH, -5.5, z] as [number, number, number])));
+  }
+  return g;
+}
 /** placa de expansión de 38 pines: el ESP32 se inserta arriba en y = 10 (encima de los zócalos hembra) */
 export const EXPANSION = { w: 77, d: 53, socketTop: 10 } as const;
 function buildExpansion(): THREE.Group {
@@ -396,18 +419,26 @@ function buildCondenser(): THREE.Group {
 }
 /** objetivo de 50 mm f/1.8 para réflex: Ø64 × 40 mm; eje +Z hacia la pantalla; origen en la montura */
 function buildLens(): THREE.Group {
-  const barrel = cyl(32, 40, mat('black'), 0, 0, 0, 48);
-  barrel.rotation.x = Math.PI / 2;
-  barrel.position.z = 20;
-  const ring = cyl(32.6, 10, mat('rubber'), 0, 0, 0, 48);
-  ring.rotation.x = Math.PI / 2;
-  ring.position.z = 26;
-  const mount = cyl(24, 4, mat('steel'), 0, 0, 0, 40);
-  mount.rotation.x = Math.PI / 2;
-  mount.position.z = -2;
-  const front = new THREE.Mesh(new THREE.CircleGeometry(20, 40), mat('glass'));
-  front.position.z = 40.1;
-  return group(barrel, ring, mount, front);
+  // Yongnuo YN50mm F1.8N con la cara de la montura en z = 0: hombro angosto, cuerpo fijo, anillo de enfoque y aro del frente
+  const L = LENS_YN50;
+  const tube = (r: number, z0: number, z1: number, m: THREE.Material, r0 = r) => {
+    const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r0, z1 - z0, 56), m);
+    c.rotation.x = Math.PI / 2;
+    c.position.z = (z0 + z1) / 2;
+    c.castShadow = true;
+    return c;
+  };
+  const bodyR = L.seatMm / 2;
+  const ringZ = L.seatZ[1] + 2;
+  const mount = tube(22, -8, 0, mat('steel'));
+  const flange = tube(29.5, 0, 1.5, mat('steel'));
+  const shoulder = tube(bodyR, 1.5, L.seatZ[0] - 1, mat('black'), 31.5);
+  const body = tube(bodyR, L.seatZ[0] - 1, ringZ, mat('black'));
+  const ring = tube(L.maxMm / 2, ringZ, ringZ + 16, mat('rubber'));
+  const rim = tube(35, ringZ + 16, L.lengthMm, mat('black'));
+  const front = new THREE.Mesh(new THREE.CircleGeometry(24, 40), mat('glass'));
+  front.position.z = L.lengthMm + 0.1;
+  return group(mount, flange, shoulder, body, ring, rim, front);
 }
 
 // --- sensor de barrera F249 ----------------------------------------------------------------------------------------
@@ -741,7 +772,7 @@ export const KINDS: Record<string, KindSpec> = {
     realMm: [118, 75.5, 34],
     material: 'Carcasa de aluminio anodizado (disipador)',
     specs: ['20–50 V DC · hasta 4,2 A', 'Microstepping por interruptores DIP', 'Entradas optoacopladas de 5 V'],
-    pins: ['PUL+ / DIR+ a 5 V', 'PUL− / DIR− a los colectores de los 2N3904', 'A+ A− B+ B− al motor', '+V y GND a 24 V'],
+    pins: ['PUL+ / DIR+ a 5 V', 'PUL− / DIR− a los colectores de los 2N4401', 'A+ A− B+ B− al motor', '+V y GND a 24 V'],
     source: 'Hoja de datos de Leadshine DM542 (118 × 75,5 × 34 mm)',
     build: buildDm542,
   },
@@ -769,9 +800,19 @@ export const KINDS: Record<string, KindSpec> = {
     realMm: [54.4, 27.9, 10],
     material: 'PCB negra con módulo blindado',
     specs: ['Se programa desde el IDE de Arduino: hace de «Arduino» en este montaje', 'Temporizadores de hardware para los pasos y el pulso del LED', 'Filas de pines a 25,4 mm: en una protoboard no deja agujeros libres en uno de los lados; por eso va en su placa de expansión o suelto, con jumpers hembra en sus pines'],
-    pins: ['GPIO25 → PUL (por 2N3904)', 'GPIO26 → DIR (por 2N3904)', 'GPIO27 → LIN del IR2101', 'GPIO34 ← salida del sensor F249', '5V y GND desde el LM2596 de 5 V'],
+    pins: ['GPIO25 → PUL (por 2N4401)', 'GPIO26 → DIR (por 2N4401)', 'GPIO27 → LIN del IR2101', 'GPIO34 ← salida del sensor F249', '5V y GND desde el LM2596 de 5 V'],
     source: 'Documentación de Espressif (ESP32-DevKitC V4)',
     build: buildEsp32,
+  },
+  t7s3: {
+    name: 'LILYGO T7-S3 V1.1 (ESP32-S3-WROOM-1-N16R8)',
+    realMm: [39, 31, 12],
+    material: 'PCB negra con módulo blindado',
+    specs: ['La placa que Eric tenía a la mano: con ella se prueban los dos motores (ADR-0018)', 'Dos hileras de 10 pines por lado: no se puede encajar en una protoboard', 'USB-C propio del ESP32-S3: en el IDE de Arduino, «ESP32S3 Dev Module» con «USB CDC On Boot: Enabled»'],
+    pins: ['14 → PUL del motor 1 (por 2N4401)', '13 → DIR del motor 1 (por 2N4401)', '12 → PUL del motor 2', '7 → DIR del motor 2', '5V y GND al riel de lógica de la protoboard'],
+    source: 'Mapa de pines de LILYGO (T7_S3 V1.1) y medidas de su wiki',
+    approx: true,
+    build: buildT7S3,
   },
   expansion: {
     name: 'Placa de expansión para ESP32 de 38 pines',
@@ -811,10 +852,10 @@ export const KINDS: Record<string, KindSpec> = {
     build: buildDip8,
   },
   npn: {
-    name: 'Transistor NPN 2N3904 (TO-92)',
+    name: 'Transistor NPN 2N4401 (TO-92)',
     realMm: [4.8, 3.8, 8],
     material: 'Encapsulado TO-92',
-    specs: ['Convierte 3,3 V del ESP32 en las entradas de 5 V del DM542', 'Base con 1 kΩ', 'Patas E-B-C con la cara plana al frente, como el S8050 de TO-92'],
+    specs: ['Convierte 3,3 V del ESP32 en las entradas de 5 V del DM542', 'Base con 1 kΩ', 'Patas E-B-C con la cara plana al frente, igual que el 2N3904 previsto, que Steren no vende'],
     pins: ['E → GND', 'B ← GPIO por 1 kΩ', 'C → PUL− o DIR−'],
     source: 'Encapsulado TO-92 estándar',
     build: buildTo92,
@@ -873,11 +914,11 @@ export const KINDS: Record<string, KindSpec> = {
     build: buildCondenser,
   },
   lens: {
-    name: 'Objetivo de 50 mm f/1.8 para réflex de 35 mm',
-    realMm: [64, 64, 40],
-    material: 'Barril metálico',
-    specs: ['Cubre la diagonal de 37,7 mm del fotograma (una lente CCTV no)', 'Enfoque moviendo la distancia película–lente'],
-    source: 'Medidas típicas de un 50 mm f/1.8',
+    name: 'Objetivo Yongnuo YN50mm F1.8N (50 mm f/1.8, montura Nikon F)',
+    realMm: [LENS_YN50.maxMm, LENS_YN50.maxMm, LENS_YN50.lengthMm],
+    material: 'Barril de plástico con montura metálica, 203 g',
+    specs: ['Cubre la diagonal de 37,7 mm del fotograma (una lente CCTV no)', 'Se enfoca con su anillo, con el interruptor en MF', 'Apoya en la cuna por su cuerpo fijo (donde dice YONGNUO), no por el anillo de enfoque', 'Sin anillo de diafragma: lo mueve una palanca en la montura'],
+    source: 'Ø74 × 60 mm y 203 g según las tiendas; el perfil del barril sale de fotos, sin medir',
     approx: true,
     build: buildLens,
   },

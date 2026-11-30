@@ -16,7 +16,7 @@ import { deriveProject, type Project } from '../../core/project';
 import { buildReelsAssembly } from '../../mech/assembly';
 import { assemblySteps, buildReelsStructure, type AssemblyStep } from '../../mech/structure';
 import { reelsPrintedParts } from '../../fabricate/printed';
-import { pieceQty, stepPartsText } from '../../fabricate/shops';
+import { acrylicFabDir, acrylicZipName, pieceQty, stepPartsText } from '../../fabricate/shops';
 import { supplyColor } from '../../three/mechScene';
 import { createFeedback, type FeedbackView } from './feedback';
 import { autoSync } from '../../mech/sync';
@@ -82,7 +82,8 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
   let handsViewBtn: HTMLButtonElement | null = null;
   for (const v of views) {
     const b = el('button', { text: v.label, title: v.title }) as HTMLButtonElement;
-    b.onclick = () => scene?.setView(v.id);
+    // la vista «Manos» sale del ensamble: ahí no hay película ni manos
+    b.onclick = () => (v.id === 'hands' ? startHands() : scene?.setView(v.id));
     if (v.id === 'hands') handsViewBtn = b;
     viewBtns.append(b);
   }
@@ -267,6 +268,52 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
 
   const measureHint = el('div', { class: 'sim-measure-hint' });
   viewport.append(measureHint);
+  // dos tambores: lo que hacen las manos y la película, sobre el modelo (solo fuera del ensamble)
+  const handsHud = el('div', { class: 'sim-hands-hud' });
+  viewport.append(handsHud);
+  const distControls: (ReturnType<typeof numberControl> | null)[] = [null, null];
+  /** pone o quita la mano del visitante (desde el modelo, las teclas o el panel) y lo refleja en los controles */
+  const setHand = (i: 0 | 1, mm: number | null) => {
+    sim.hands[i].present = mm !== null;
+    if (mm !== null) sim.hands[i].distanceMm = mm;
+    handBoxes[i]?.set(mm !== null);
+    if (mm !== null) distControls[i]?.set(Math.round(mm) / 10);
+    updateHandsHud();
+  };
+  /** sobre el modelo: qué lee cada sensor, quién manda y qué hace la película */
+  function updateHandsHud(): void {
+    const d = ctx.derived();
+    const live = d.reels ? sim.reelLive() : null;
+    const show = active && !!d.reels && asmStep === null && !!live;
+    handsHud.style.display = show ? '' : 'none';
+    if (!show || !d.reels || !live) return;
+    const map = d.reels.spec.control.speedMap;
+    const fps = Math.abs(live.vMmS) / ctx.project.film.pitchMm;
+    const hand = (i: 0 | 1) => {
+      const h = sim.hands[i];
+      const x = live.sensed[i];
+      const what = !h.present ? 'sin mano: clic o arrastra' : x === null ? `${fmtNum(h.distanceMm / 10, 1)} cm: fuera de alcance` : `${fmtNum(x / 10, 1)} cm → ${fmtNum(handFps(x, map), 0)} fps${live.owner === i ? ' · manda' : ''}`;
+      return el('div', { class: `shh-hand${live.owner === i ? ' on' : ''}` }, el('b', { text: `Mano ${i + 1}` }), el('span', { text: what }));
+    };
+    const g = sim.gate();
+    handsHud.replaceChildren(
+      hand(0),
+      hand(1),
+      el('div', { class: 'shh-state', text: `Película ${STATE_HINT[live.state] ?? live.state} · ${fmtNum(fps, 1)} fps${g ? ` · fotograma ${g.frameIndex + 1}` : ''}` }),
+      el('div', { class: 'shh-hint', text: 'Arrastra cada mano arriba y abajo sobre su tambor · clic: ponerla o quitarla · teclas 1 y 2' }),
+    );
+  }
+  /** sale del ensamble, mira la mesa desde donde está el visitante y deja correr la simulación */
+  function startHands(): void {
+    if (asmTimer) window.clearInterval(asmTimer);
+    asmTimer = 0;
+    asmStep = null;
+    scene?.setAssembly(null, asmExplode);
+    scene?.setView('hands');
+    if (!ctx.project.ui.playing) ctx.store.update((q) => ({ ...q, ui: { ...q.ui, playing: true } }));
+    sideKey = '';
+    buildSide();
+  }
   function attachScene(s: MechScene): void {
     s.onSelect(() => {
       renderBrowser();
@@ -276,6 +323,7 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
       renderBrowser();
       renderProps();
     });
+    s.onHandDrag((i, mm) => setHand(i, mm));
     s.onMeasure((mmv, step) => {
       measureHint.style.display = measureBtn.getAttribute('aria-pressed') === 'true' ? '' : 'none';
       measureHint.textContent = step === 2 && mmv !== null ? `Distancia: ${fmtNum(mmv, 1)} mm · clic para medir otra` : step === 1 ? 'Ahora el segundo punto' : 'Medir: clic en el primer punto';
@@ -450,7 +498,8 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
   function assemblyGroup(): HTMLElement {
     // con el ensamble, los textos llevan los largos de la varilla y del cople
     const dd = ctx.derived();
-    const steps = dd.reels ? buildReelsStructure(ctx.project, dd).steps : assemblySteps();
+    const stA = dd.reels ? buildReelsStructure(ctx.project, dd) : null;
+    const steps = stA?.steps ?? assemblySteps();
     const n = steps.length;
     const stopPlay = () => {
       if (asmTimer) window.clearInterval(asmTimer);
@@ -491,8 +540,17 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
       s.supplies.length
         ? [el('p', { class: 'hint', text: 'Lo que no se corta ni se imprime (en el modelo, del mismo color):' }), el('ul', { class: 'asm-supplies' }, ...s.supplies.map((u) => el('li', { style: `--sup:#${supplyColor(u).toString(16).padStart(6, '0')}` }, el('i'), el('span', {}, el('b', { text: `${u.what}: ` }), u.where))))]
         : [];
+    const acrylicBase = dd.reels?.spec.build?.base === 'acrilico';
+    // las tres versiones de la mesa: la de MDF ya cortada y las de acrílico de 5 mm (la elegida) y de 6 mm (ADR-0020)
+    const sheetT = acrylicBase && stA ? stA.mdfMm : 5;
+    const baseValue = !acrylicBase ? 'mdf' : Math.abs(sheetT - 6) < 1e-6 ? 'acrilico-6' : 'acrilico';
+    const setBase = (v: 'mdf' | 'acrilico' | 'acrilico-6') => ctx.store.update((q) => (q.reels ? { ...q, reels: { ...q.reels, build: v === 'mdf' ? undefined : v === 'acrilico-6' ? { base: 'acrilico', sheetMm: 6 } : { base: 'acrilico' } } } : q));
+    const zipHref = `${acrylicFabDir(sheetT)}/${acrylicZipName(sheetT)}`;
     return group('Ensamble sin tornillos', [
-      el('p', { class: 'hint', text: 'Piso y cubierta de MDF de 5,5 mm y paredes de acrílico transparente de 3 mm, cortados con láser y armados a mano: las paredes quedan atrapadas en ranuras del piso y de la cubierta, para que se vea la electrónica, y la tapa trasera se aprieta con dos cuñas. Cada pieza lleva grabado su código (E: MDF, A: acrílico, N: acrílico negro); las impresas en 3D empiezan con I. El único tornillo es el prisionero del cople.' }),
+      selectControl({ label: 'Piso, cubierta y torres', value: baseValue, options: [{ value: 'mdf', label: 'MDF de 5,5 mm (la que se cortó)' }, { value: 'acrilico', label: `Acrílico de ${fmtNum(baseValue === 'acrilico' ? sheetT : 5, 1)} mm (la que se va a cortar)` }, { value: 'acrilico-6', label: 'Acrílico de 6 mm (con calzas)' }], onChange: setBase, help: 'La versión de acrílico usa las mismas paredes, tapa trasera y piezas impresas; solo cambian piso, cubierta y torres, y se suma una pieza impresa que deja todo a la altura de la película' }).root,
+      el('p', { class: 'hint', text: acrylicBase
+        ? `Piso, cubierta y torres de acrílico transparente de ${fmtNum(stA?.mdfMm ?? 5, 1)} mm; paredes, tapa trasera, tapas y bridas de acrílico de 3 mm, las que ya están cortadas. Todo entra con la mano: las ranuras son ${fmtNum(stA?.fit.acrossMm ?? 0.3, 1)} mm más anchas que lo que reciben y ${fmtNum(stA?.fit.alongMm ?? 1, 0)} mm más largas que su pestaña, y nada va a presión (ADR-0020). Cada pieza lleva grabado su código (E: estructura, A: acrílico de 3 mm, N: acrílico negro); las impresas en 3D empiezan con I. El único tornillo es el prisionero del cople.`
+        : 'Piso y cubierta de MDF de 5,5 mm y paredes de acrílico transparente de 3 mm, cortados con láser y armados a mano: las paredes quedan atrapadas en ranuras del piso y de la cubierta, para que se vea la electrónica, y la tapa trasera se aprieta con dos cuñas. Cada pieza lleva grabado su código (E: MDF, A: acrílico, N: acrílico negro); las impresas en 3D empiezan con I. El único tornillo es el prisionero del cople.' }),
       el('div', { class: 'btn-row' },
         button('◀', () => go((asmStep ?? n + 1) - 1), { kind: 'ghost', title: 'Paso anterior' }),
         button(asmStep ? `Paso ${asmStep} de ${n}` : `Ver los ${n} pasos`, () => go(asmStep ?? 1), { kind: asmStep ? 'default' : 'primary' }),
@@ -517,7 +575,9 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
       cur
         ? el('div', { class: 'asm-step' }, el('b', { text: `${cur.n}. ${cur.title}` }), el('ol', {}, ...cur.text.map((t) => el('li', { text: t }))), el('p', { class: 'hint', text: `Entran: ${stepPartsText(cur.parts, qty).replaceAll(', ', ' · ')}` }), ...supplyList(cur), cur.bench ? el('div', { class: 'asm-bench' }, el('a', { class: 'btn btn-primary', href: cur.bench.page, target: '_blank', rel: 'noopener', text: `${cur.bench.label} ↗`, title: 'Abre el visor de conexiones en otra pestaña' }), el('p', { class: 'hint', text: cur.bench.why })) : null, feedback.stepList(cur.n))
         : el('p', { class: 'hint', text: steps.map((q) => `${q.n}. ${q.title}`).join(' · ') }),
-      el('p', { class: 'hint' }, 'Archivos y textos para el taller: ', el('a', { href: 'compras.html?demo=tambores#fabricacion', target: '_blank', text: 'corte láser e impresión 3D' })),
+      acrylicBase
+        ? el('p', { class: 'hint' }, 'Archivos para el taller: ', el('a', { href: zipHref, text: `ZIP con el corte en acrílico de ${fmtNum(sheetT, 1)} mm y las piezas impresas nuevas` }), ' · ', el('a', { href: `${acrylicFabDir(sheetT)}/README.md`, target: '_blank', text: 'README' }))
+        : el('p', { class: 'hint' }, 'Archivos y textos para el taller: ', el('a', { href: 'compras.html?demo=tambores#fabricacion', target: '_blank', text: 'corte láser e impresión 3D' })),
     ]);
   }
 
@@ -543,17 +603,17 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
     const handRow = (i: 0 | 1) => {
       const box = checkbox(`Mano sobre el tambor ${i + 1} · ${i === 0 ? 'la animación avanza' : 'va al revés'}`, sim.hands[i].present, (v) => (sim.hands[i].present = v), `Tecla ${i + 1}: mantenla presionada para poner la mano`);
       handBoxes[i] = box;
-      const dist = numberControl({ label: `Altura sobre el sensor ${i + 1}`, value: sim.hands[i].distanceMm / 10, min: 0.2, max: 45, step: 0.1, unit: 'cm', decimals: 1, onChange: (v) => (sim.hands[i].distanceMm = v * 10), help: 'Más cerca, más rápido. Más allá del alcance de la tabla no cuenta' });
+      const dist = numberControl({ label: `Altura sobre el sensor ${i + 1}`, value: sim.hands[i].distanceMm / 10, min: 0.2, max: 45, step: 0.1, unit: 'cm', decimals: 1, onChange: (v) => (sim.hands[i].distanceMm = v * 10), help: 'Más cerca, más rápido. Más allá del alcance de la tabla no cuenta. En el modelo, la mano se arrastra arriba y abajo' });
+      distControls[i] = dist;
       return [box.root, dist.root];
     };
     const place = (i: 0 | 1 | null, cm = 15) => {
-      for (const j of [0, 1] as const) {
-        sim.hands[j].present = j === i;
-        if (j === i) sim.hands[j].distanceMm = cm * 10;
-        handBoxes[j]?.set(j === i);
-      }
-      sideKey = '';
-      buildSide();
+      if (asmStep !== null) return startHandsWith(i, cm);
+      for (const j of [0, 1] as const) setHand(j, j === i ? cm * 10 : null);
+    };
+    const startHandsWith = (i: 0 | 1 | null, cm: number) => {
+      for (const j of [0, 1] as const) setHand(j, j === i ? cm * 10 : null);
+      startHands();
     };
     const mapRows = c.speedMap.map(([dist, fps], idx) =>
       el('div', { class: 'btn-row' },
@@ -564,16 +624,16 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
     side.replaceChildren(el('h3', { text: 'Mechanical Simulation · dos tambores' }));
     side.append(
       group('Control', [
+        ...(asmStep !== null ? [el('div', { class: 'btn-row' }, button('▶ Simular con las manos', () => startHands(), { kind: 'primary', title: 'Sale del ensamble y deja correr la película: arrastra las manos sobre los tambores en el modelo' }))] : []),
         el('div', { class: 'btn-row' },
-          button(p.ui.playing ? '⏸ Pausa' : '▶ Marcha', () => ctx.store.update((q) => ({ ...q, ui: { ...q.ui, playing: !q.ui.playing } })), { kind: 'primary' }),
+          button(p.ui.playing ? '⏸ Pausa' : '▶ Marcha', () => ctx.store.update((q) => ({ ...q, ui: { ...q.ui, playing: !q.ui.playing } })), { kind: asmStep !== null ? 'ghost' : 'primary' }),
           button('Reiniciar (fotograma 1 en ventana)', () => sim.reset(), { kind: 'ghost' }),
         ),
         numberControl({ label: 'Escala de tiempo', value: p.ui.timeScale, min: 0.01, max: 2, step: 0.01, onChange: (v) => ctx.store.update((q) => ({ ...q, ui: { ...q.ui, timeScale: v } })), help: '0,05 = cámara lenta para ver cada destello' }).root,
       ]),
-      assemblyGroup(),
-      feedbackGroup(),
       group('Manos del visitante', [
-        el('p', { class: 'hint', text: 'La mano sobre un tambor jala la película hacia él, más rápido entre más cerca; al retirarla, frena y se queda en un cuadro. Las teclas 1 y 2 ponen la mano mientras las mantienes presionadas.' }),
+        el('p', { class: 'hint', text: 'La mano sobre un tambor jala la película hacia él, más rápido entre más cerca; al retirarla, frena y se queda en un cuadro. En el modelo, arrastra cada mano arriba y abajo sobre su tambor, o dale clic para ponerla o quitarla. Las teclas 1 y 2 la ponen mientras las mantienes presionadas.' }),
+        ...(asmStep !== null ? [el('p', { class: 'hint warn', text: 'Estás viendo el ensamble: ahí no hay película ni manos. «Simular con las manos» lo cierra.' })] : []),
         ...handRow(0),
         ...handRow(1),
         el('div', { class: 'btn-row' }, button('Mano a 15 cm · tambor 1', () => place(0), { kind: 'ghost' }), button('Mano a 15 cm · tambor 2', () => place(1), { kind: 'ghost' }), button('Retirar las manos', () => place(null), { kind: 'ghost' })),
@@ -583,6 +643,8 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
         (rr.sensed = readout('Lecturas de los sensores', '')).root,
         (rr.pulse = readout('Destello ahora', '')).root,
       ]),
+      assemblyGroup(),
+      feedbackGroup(),
       group('Programa del ESP32', [
         selectControl({ label: 'Dos manos a la vez', value: c.twoHands, options: [{ value: 'first', label: 'Manda la primera que llegó' }, { value: 'nearest', label: 'Manda la más cercana' }, { value: 'stop', label: 'La película se detiene' }], onChange: (v) => setControl({ twoHands: v }) }).root,
         selectControl({ label: 'Sin visitantes', value: c.idle, options: [{ value: 'hold', label: 'Quieta en un cuadro iluminado' }, { value: 'attract', label: 'Va y viene sola despacio para invitar' }], onChange: (v) => setControl({ idle: v }) }).root,
@@ -735,6 +797,7 @@ export function mountSimPanel(ctx: AppContext, sim: SimulationRunner, root: HTML
       const speed = live ? ` · ${(Math.abs(live.vMmS) / p.film.pitchMm).toFixed(1)} fps ${live.vMmS > 0 ? '→ tambor 1' : live.vMmS < 0 ? '→ tambor 2' : ''} · ${live.state}` : '';
       hud.textContent = `t = ${ctx.engine.t.toFixed(2)} s · φ = ${ctx.engine.phiMm.toFixed(1)} mm · fotograma ${g ? g.frameIndex + 1 : '—'} (${g ? (g.offsetMm >= 0 ? '+' : '') + g.offsetMm.toFixed(2) : '—'} mm)${speed} · destellos ${sim.flashCount} · ${st.drawCalls} draw calls · ${st.triangles} tri · ${st.fps} fps`;
       updateReadouts();
+      updateHandsHud();
     }
   });
   const unsub = ctx.store.onChange(() => {

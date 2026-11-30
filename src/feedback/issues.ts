@@ -63,7 +63,9 @@ export interface FeedbackDraft {
   view?: FeedbackViewer;
 }
 
-export type FeedbackViewer = 'electronica';
+/** `electronica`: el montaje completo; `motores`: la prueba de los motores con la T7-S3, que tiene otros pasos (ADR-0018) */
+export type FeedbackViewer = 'electronica' | 'motores';
+const VIEWERS: readonly FeedbackViewer[] = ['electronica', 'motores'];
 
 const clean = (s: string) => s.replace(/[^\p{L}\p{N} .:+_-]/gu, '').trim();
 const short = (s: string, n: number) => {
@@ -73,8 +75,9 @@ const short = (s: string, n: number) => {
 
 /** enlace al visor con la pieza seleccionada y el paso del ensamble en que se comentó */
 export function viewUrl(d: Pick<FeedbackDraft, 'sel' | 'step' | 'explode' | 'query' | 'view'>, site: string = FEEDBACK.site): string {
-  if (d.view === 'electronica') {
+  if (d.view) {
     const e = new URLSearchParams();
+    if (d.view === 'motores') e.set('prueba', 'motores');
     if (d.step) e.set('paso', String(d.step));
     if (d.sel) e.set('sel', d.sel);
     const s = e.toString();
@@ -106,7 +109,7 @@ export function issueBody(d: FeedbackDraft, site: string = FEEDBACK.site): strin
     d.text.trim(),
     '',
     '---',
-    `**Pieza:** ${where} · **Tipo:** ${KIND_LABEL[d.kind]}${d.step ? ` · **Paso ${d.view === 'electronica' ? 'de las conexiones' : 'del ensamble'}:** ${d.step}` : ''}`,
+    `**Pieza:** ${where} · **Tipo:** ${KIND_LABEL[d.kind]}${d.step ? ` · **Paso ${d.view === 'electronica' ? 'de las conexiones' : d.view === 'motores' ? 'de la prueba de motores' : 'del ensamble'}:** ${d.step}` : ''}`,
     `[Ver en el visor](${viewUrl(d, site)})`,
     '',
     marker(d),
@@ -191,7 +194,7 @@ export function parseMarker(body: string): { piece?: string; kind?: FeedbackKind
     kind: KINDS.includes(a.tipo as FeedbackKind) ? (a.tipo as FeedbackKind) : undefined,
     step: Number.isInteger(step) && step > 0 ? step : undefined,
     sel: a.sel ? clean(a.sel) : undefined,
-    view: a.vista === 'electronica' ? 'electronica' : undefined,
+    view: VIEWERS.find((v) => v === a.vista),
   };
 }
 

@@ -13,13 +13,16 @@ import { mediumById } from '../optics/medium';
 import { opticsReport } from '../optics/projector';
 import { tilePlan } from '../film/print';
 import { buildAssembly, buildReelsAssembly } from '../mech/assembly';
-import { buildReelsStructure, REELS_FEET, SHEET_MATERIALS, shaftCuts, shaftCutsText } from '../mech/structure';
+import { buildReelsStructure, REELS_FEET, SHEET_MATERIALS, sheetLabel, shaftCuts, shaftCutsText } from '../mech/structure';
+import { WIRES, cableCount } from '../elec/wiring';
 import { reelsPrintedParts } from './printed';
 import { laserQuantities, printQuantities } from './quantities';
 
 const READ_DATE = '2-nov-2026';
 /** precios confirmados en el carrito de UNIT que armó Eric */
 const CART_DATE = '13-nov-2026';
+/** el pedido que Eric hizo en UNIT, leído en sus capturas */
+const ORDER_DATE = '23-nov-2026';
 const SHOP = 'UNIT Electronics';
 const U = 'https://uelectronics.com/producto/';
 
@@ -29,8 +32,10 @@ const UNIT = {
   dm542: { sku: 'AR3025', unitCost: 219, url: `${U}dm542-driver-para-motor-a-pasos-dc-20-50v-4-2a/`, label: 'Driver DM542 20–50 V 4,2 A' },
   bracket17: { sku: 'SOP-N17', unitCost: 25, url: `${U}soporte-de-acero-para-motor-nema-17/`, label: 'Soporte de acero para motor Nema 17' },
   coupling: { sku: 'D19L25-5x8', unitCost: 33, url: undefined, label: 'Cople flexible D19L25 de aluminio 5 × 8 mm' },
-  // la UE-120-24 (24 V 5 A, 198 × 98 × 42) se agotó; la de 25 A (215 × 115 × 50) no cabe en el hueco de 199 × 43 × 108,5
-  psu24: { sku: 'LRS-150F-24', unitCost: 515, url: `${U}lrs-150f-24-fuente-conmutada-24v-6-5a-mean-well/`, label: 'Fuente conmutada Mean Well LRS-150F-24: 24 V 6,5 A, 159 × 97 × 30 mm, sin ventilador' },
+  // la UE-120-24 (24 V 5 A, 198 × 98 × 42) se agotó; la de 25 A (215 × 115 × 50) no cabe en el hueco de 199 × 43 × 108,5.
+  // Va la LRS-150F-24, de entrada automática y sin selector. En la captura del pedido del 23-nov se leía «LRS-150-24»
+  // a 421; la etiqueta de la que llegó (foto de Eric del 24-nov-2026) dice LRS-150F-24, 100-240 V
+  psu24: { sku: 'LRS-150F-24', unitCost: 421, url: `${U}lrs-150f-24-fuente-conmutada-24v-6-5a-mean-well/`, label: 'Fuente conmutada Mean Well LRS-150F-24: 24 V 6,5 A, 159 × 97 × 30 mm, sin ventilador' },
   buck: { sku: 'AR0150', unitCost: 36, url: `${U}modulo-regulador-ajustable-lm2596-dc-dc-step-down-3a-1-25-30v/`, label: 'Regulador LM2596 step down 3 A' },
   esp32: { sku: 'ESP32-DevKitC-V4', unitCost: 145, url: `${U}esp32-devkitc-v4-esp32-wroom-32d-32u/`, label: 'ESP32 DevKitC V4 WROOM-32D' },
   sensor: { sku: 'F249', unitCost: 21, url: `${U}sensor-de-velocidad-f249-3-3v-5v/`, label: 'Sensor de barrera F249 3,3–5 V' },
@@ -55,15 +60,17 @@ const UNIT = {
 const UNIT_EST = {
   expansion: { sku: 'UNIT-EXP-ESP32-38', unitCost: 89, url: `${U}unit-placa-de-expansion-para-esp32-38-pines/`, label: 'UNIT Placa de expansión para ESP32 de 38 pines' },
   breadboardKit: { sku: 'KIT-PROTO-830-MB102', unitCost: 150, url: `${U}kit-protoboard-830-puntos-fuente-mb102-65-cables-dupont-m-m/`, label: 'Kit protoboard 830 puntos + fuente MB102 + 65 jumpers macho-macho' },
-  jumpersHM: { sku: 'JMP-HM-40', unitCost: 45, url: undefined, label: 'Jumpers dupont hembra-macho 20 cm (40 piezas)' },
-  // el S8050 de UNIT es de montaje superficial (SOT-23); el 2N3904 viene en TO-92, con las patas E-B-C del S8050 de TO-92
-  npn: { sku: '2N3904', unitCost: 2, url: `${U}2n3904-transistor-bjt-npn-40v-to-92/`, label: 'Transistor NPN 2N3904 (TO-92, de patitas)' },
+  // la misma ficha del hembra-hembra que Eric ya pidió ($20), en su variante macho-hembra: ese precio no lo he visto
+  jumpersHM: { sku: 'DUPONT-30-MH', unitCost: 20, url: `${U}cables-dupont-extra-largos-30cm-hh-mh-mm/`, label: 'Jumpers dupont macho-hembra de 30 cm (40 piezas)' },
   standoffs: { sku: 'SEP-M3-40', unitCost: 7, url: undefined, label: 'Separador hexagonal de latón M3 × 40 mm (macho-hembra)' },
 } as const;
 
 /** Steren (leído en steren.com.mx el 13-nov-2026, precios con IVA): el cable de 16 y 18 AWG de silicón se agotó en UNIT */
 const STEREN = {
   wire: { sku: 'POT18BI-500 VTA', unitCost: 15, url: 'https://www.steren.com.mx/cable-duplex-500-m-18-awg-bicolor-vta.html', label: 'Cable dúplex 18 AWG bicolor, 100 % cobre (por metro: cada metro trae el hilo + y el −)' },
+  // leído el 24-nov-2026, el día que Eric los compró: Steren no vende el 2N3904 previsto, y el S8050 de UNIT es de
+  // montaje superficial (SOT-23). El 2N4401 viene en TO-92 con las mismas patas E-B-C
+  npn: { sku: '2N4401', unitCost: 4, url: 'https://www.steren.com.mx/transistor-npn-de-proposito-general.html', label: 'Transistor NPN 2N4401 (TO-92, de patitas)' },
 } as const;
 const steren = (k: keyof typeof STEREN) => ({ name: 'Steren', sku: STEREN[k].sku, url: STEREN[k].url, unitCost: STEREN[k].unitCost, currency: 'MXN' as const });
 const unitEst = (k: keyof typeof UNIT_EST) => ({ name: SHOP, sku: UNIT_EST[k].sku, url: UNIT_EST[k].url, unitCost: UNIT_EST[k].unitCost, currency: 'MXN' as const });
@@ -83,7 +90,7 @@ interface ReelsPrice {
   evidence: NonNullable<ShoppingNotes['evidence']>;
   date?: string;
 }
-export const REELS_PRICES: Record<'vl53l4cd' | 'vl53l0x' | 'as5600' | 'spring' | 'jumpersHH' | 'm3kit' | 'headers' | 'fuse' | 'ties' | 'psuTape' | 'feet' | 'bearings' | 'washers' | 'woodGlue' | 'epoxy' | 'caGlue' | 'shaftRod', ReelsPrice> = {
+export const REELS_PRICES: Record<'vl53l4cd' | 'vl53l0x' | 'as5600' | 'spring' | 'jumpersHH' | 'm3kit' | 'headers' | 'fuse' | 'ties' | 'psuTape' | 'feet' | 'bearings' | 'washers' | 'woodGlue' | 'epoxy' | 'caGlue' | 'shaftRod' | 'hacksaw' | 'file' | 'clamps' | 'solder', ReelsPrice> = {
   // nadie lo vende en México: Amazon trae el de SparkFun con impuestos incluidos (Pololu y DigiKey, en OFFERS)
   vl53l4cd: { label: 'Sensor de distancia VL53L4CD en placa Qwiic (SparkFun SEN-18993)', shop: 'Amazon México', sku: 'B09YWNL4BN', unitCost: 500.18, url: 'https://www.amazon.com.mx/dp/B09YWNL4BN', evidence: 'read', date: '5-nov-2026' },
   vl53l0x: { label: 'Sensor de distancia VL53L0X en placa (GY-VL53L0XV2)', shop: SHOP, sku: 'VL53L0X', unitCost: 47, url: `${U}vl53l0x-medidor-de-distancia-laser-i2c-940nm-tof/`, evidence: 'read', date: CART_DATE },
@@ -108,6 +115,13 @@ export const REELS_PRICES: Record<'vl53l4cd' | 'vl53l0x' | 'as5600' | 'spring' |
   caGlue: { label: 'Cianoacrilato (Kola Loka o similar), 2 tubos', shop: 'papelería / ferretería', unitCost: 40, evidence: 'estimated', date: '5-nov-2026' },
   // UNIT no tiene eje lineal cromado de 8 mm; la de 45 cm no alcanza para los seis tramos con lo que se come la segueta
   shaftRod: { label: 'Varilla lisa de acero 1045 de Ø8 × 600 mm (sin cromar), cortada en 6 tramos', shop: SHOP, unitCost: 28, url: `${U}varilla-lisa-de-8mm-de-acero-1045/`, evidence: 'read', date: CART_DATE },
+  // la página escribe «$19900». El Pretul APS-12 ($119) también trae segueta, pero su ficha no dice de cuántos dientes
+  hacksaw: { label: 'Arco para segueta de 12″ con segueta bimetálica de 18 dientes por pulgada (Truper ATT-12)', shop: 'Home Depot', sku: '947901', unitCost: 199, url: 'https://www.homedepot.com.mx/p/truper-arco-para-segueta-tubular-acero-12-para-corte-de-metales-madera-y-pvc-att-12-947901', evidence: 'read', date: ORDER_DATE },
+  file: { label: 'Lima plana bastarda de 8″ para metal (Bellota)', shop: 'Home Depot', sku: '137923', unitCost: 82, url: 'https://www.homedepot.com.mx/p/bellota-lima-plana-bastarda-acero-8-para-metal-6400108b1bl-137923', evidence: 'read', date: ORDER_DATE },
+  // la ficha la llama «prensa 4" hierro para carpintería», de hierro nodular; la de 3″ cuesta 185
+  clamps: { label: 'Prensa de hierro de 4″ (Truper PNT-4)', shop: 'Home Depot', sku: '952464', unitCost: 235, url: 'https://www.homedepot.com.mx/p/truper-prensa-4-hierro-para-carpinteria-pnt-4-952464', evidence: 'read', date: ORDER_DATE },
+  // el tubo alcanza para la mesa; el rollo de 50 g (SOL60-050) cuesta 179
+  solder: { label: 'Soldadura de estaño-plomo 60/40 de 1 mm, tubo de 17 g (Steren SOL60-020)', shop: 'Steren', sku: 'SOL60-020', unitCost: 69, url: 'https://www.steren.com.mx/tubo-de-17-gramos-de-soldadura-con-aleacion-esta-o-plomo-60-40.html', evidence: 'read', date: ORDER_DATE },
 };
 const offerSupplier = (k: keyof typeof REELS_PRICES) => {
   const x = REELS_PRICES[k];
@@ -172,8 +186,9 @@ export function buildParts(p: Project, d: Derived): { parts: PartMeta[]; notes: 
       { why: reels ? 'Uno por motor, con 1/16 de paso: los dos siguen la misma rampa. Exige fuente de al menos 20 V' : 'Microstepping suave para reducir la vibración de la película; exige fuente de al menos 20 V', forWhat: reels ? 'Motores de los tambores' : 'Motor del transporte', alternative: reels ? 'TMC2209 (UNIT, de 87 a 99; existencias por confirmar): silencioso y va en la protoboard, si la prueba de banco muestra que alcanza el par a 1,2 A. TB6600 (MXN 140), más barato' : 'TB6600 (MXN 140), más barato y con microstepping menos fino', evidence: 'read', evidenceDate: CART_DATE, need: 'requerido' },
     );
     add(
-      { id: 'npn-2n3904', name: `${UNIT_EST.npn.label} (PUL y DIR de 3,3 V a las entradas de 5 V ${reels ? 'de cada driver' : 'del driver'})`, category: 'electronic', qty: 2 * nMotors + 1, process: 'buy', supplier: unitEst('npn') },
-      { why: `Las entradas optoacopladas del DM542 esperan 5 V; el ESP32 da 3,3 V. Dos por driver y uno de repuesto. Patas E-B-C con la cara plana al frente; a cada entrada le bastan unos 15 mA`, forWhat: reels ? 'Señales a los dos drivers' : 'Señales al driver', alternative: 'S8050 o 2N2222A en TO-92 (de algunos fabricantes, el 2N2222A trae las patas C-B-E); buffer 74HCT245', evidence: 'estimated', evidenceDate: CART_DATE, need: 'requerido' },
+      // el id conserva el nombre de la pieza prevista: de él cuelgan las marcas de «comprado» de la lista
+      { id: 'npn-2n3904', name: `${STEREN.npn.label} (PUL y DIR de 3,3 V a las entradas de 5 V ${reels ? 'de cada driver' : 'del driver'})`, category: 'electronic', qty: 2 * nMotors + 1, process: 'buy', supplier: steren('npn') },
+      { why: `Las entradas optoacopladas del DM542 esperan 5 V; el ESP32 da 3,3 V. Dos por driver y uno de repuesto. Patas E-B-C con la cara plana al frente; a cada entrada le bastan unos 15 mA`, forWhat: reels ? 'Señales a los dos drivers' : 'Señales al driver', alternative: 'MPS2222A, también de Steren y con las mismas patas E-B-C. El 2N3904 era el previsto: Steren no lo vende. El BC547 sirve, pero trae las patas al revés (C-B-E), como el 2N2222A de algunos fabricantes. Buffer 74HCT245', evidence: 'read', evidenceDate: '24-nov-2026', need: 'requerido' },
     );
     if (!reels && motor.body.wMm <= 43)
       add(
@@ -208,10 +223,12 @@ function addReelsMechanics(p: Project, d: Derived, r: ReelsDerived, add: Add): v
   const pieces = (m: string) => st.parts.filter((x) => x.material === m);
   const list = (m: string) => pieces(m).map((x) => `${x.id} ${x.name.toLowerCase()}${x.qty > 1 ? ` ×${x.qty}` : ''}`).join(', ');
   const sheets = (n: number) => `${n} hoja${n === 1 ? '' : 's'}`;
-  const mdf = L('mdf');
+  // piso, cubierta y torres: MDF (ADR-0012) o acrílico transparente de 6 mm (ADR-0020)
+  const baseMat = st.base === 'acrilico' ? 'acrilico-base' : 'mdf';
+  const mdf = L(baseMat);
   add(
-    { id: 'laser-mdf', name: `Corte láser en ${SHEET_MATERIALS.mdf.label}: piso, cubierta doble, torres de los motores, marco y topes de la fuente, cuñas y piezas de prueba (${mdf.pieces} piezas)`, category: 'structural', qty: 1, material: 'mdf-5.5', process: 'laser', dimsMm: { x: asm.base.x1 - asm.base.x0, y: asm.base.z1 - asm.base.z0, z: 125 }, fabricate: { profile: 'outline', thicknessMm: asm.base.mdfT }, supplier: { name: 'taller de corte láser' } },
-    { why: `Piso y cubierta atrapan las paredes de acrílico en sus ranuras; todo se arma a mano sin tornillos: ${list('mdf')}. ${mdf.cutM.toFixed(1)} m de corte en ${sheets(mdf.sheets)} de 90 × 60 cm. Se cotiza con el texto de la pestaña Taller`, forWhat: 'Estructura', alternative: 'Llevar el MDF propio y pagar solo el corte', evidence: 'unverified', need: 'taller' },
+    { id: baseMat === 'mdf' ? 'laser-mdf' : 'laser-base', name: `Corte láser en ${sheetLabel(baseMat, asm.base.mdfT).label}: piso, cubierta doble, torres de los motores, marco y topes de la fuente, cuñas y piezas de prueba (${mdf.pieces} piezas)`, category: 'structural', qty: 1, material: baseMat === 'mdf' ? 'mdf-5.5' : `acrilico-${asm.base.mdfT}`, process: 'laser', dimsMm: { x: asm.base.x1 - asm.base.x0, y: asm.base.z1 - asm.base.z0, z: asm.base.innerH + asm.base.floorT + asm.base.deckT }, fabricate: { profile: 'outline', thicknessMm: asm.base.mdfT }, supplier: { name: 'taller de corte láser' } },
+    { why: `Piso y cubierta atrapan las paredes de acrílico en sus ranuras; todo se arma a mano sin tornillos: ${list(baseMat)}. ${mdf.cutM.toFixed(1)} m de corte en ${sheets(mdf.sheets)} de 90 × 60 cm. Se cotiza con el texto de la pestaña Taller`, forWhat: 'Estructura', alternative: baseMat === 'mdf' ? 'Llevar el MDF propio y pagar solo el corte' : 'MDF de 5,5 mm (ADR-0012), que no se ve a través', evidence: 'unverified', need: 'taller' },
   );
   const acr = L('acrilico-3');
   add(
@@ -258,6 +275,18 @@ function addReelsMechanics(p: Project, d: Derived, r: ReelsDerived, add: Add): v
   add(
     { id: 'shaft-8mm', name: REELS_PRICES.shaftRod.label, category: 'mechanical', qty: 1, process: 'buy', dimsMm: { x: 8, y: 8, z: 600 }, supplier: offerSupplier('shaftRod') },
     { why: `Seis tramos con segueta: ${shaftCutsText(cuts)}. Suman ${cutsMm.toString().replace('.', ',')} mm y sobran unos ${Math.floor((600 - cutsMm - 6 * 1.5) / 10) * 10} de repuesto. Cada tramo se corta 1 mm largo y se lima a la medida, a escuadra. ${cuts.map((c) => `${c.name[0].toUpperCase()}${c.name.slice(1)}: ${c.fit}`).join('. ')}. Antes de cortar, probar que la varilla entre en un 608 y en el cople. Sin cromo se oxida: limpiarla con un poco de aceite y limar un bisel en cada punta`, forWhat: 'Tambores, guías y brazo tensor', alternative: 'Eje lineal cromado de Ø8, más duro: se corta con disco, no con segueta', evidence: REELS_PRICES.shaftRod.evidence, evidenceDate: REELS_PRICES.shaftRod.date, need: 'requerido' },
+  );
+  add(
+    { id: 'hacksaw', name: REELS_PRICES.hacksaw.label, category: 'mechanical', qty: 1, process: 'buy', supplier: offerSupplier('hacksaw') },
+    { why: 'Corta la varilla de Ø8 en sus seis tramos. Es acero 1045 sin templar: con 18 dientes por pulgada quedan más de cinco dientes dentro del corte, y hacen falta al menos tres. La segueta va con los dientes hacia adelante y bien tensada; la varilla, sujeta en un tornillo de banco o con dos prensas, con el corte a un dedo de la mordaza. Cada tramo se termina con una lima plana', forWhat: 'Ejes de los tambores, las guías y el brazo tensor', alternative: 'Pretul APS-12 de Home Depot (MXN 119, con segueta) y dos seguetas bimetálicas Truper de 24 dientes (MXN 68); o pedir los cortes en una herrería o un torno', evidence: REELS_PRICES.hacksaw.evidence, evidenceDate: REELS_PRICES.hacksaw.date, need: 'requerido' },
+  );
+  add(
+    { id: 'file-flat', name: REELS_PRICES.file.label, category: 'mechanical', qty: 1, process: 'buy', supplier: offerSupplier('file') },
+    { why: 'Cada tramo de la varilla se corta 1 mm largo: la lima lo deja a la medida y a escuadra, y hace el bisel de cada punta para que entre en el 608 y en el cople', forWhat: 'Ejes de los tambores, las guías y el brazo tensor', alternative: 'Cualquier lima plana para metal de 8 a 10 pulgadas', evidence: REELS_PRICES.file.evidence, evidenceDate: REELS_PRICES.file.date, need: 'requerido' },
+  );
+  add(
+    { id: 'clamps', name: REELS_PRICES.clamps.label, category: 'mechanical', qty: 2, process: 'buy', supplier: offerSupplier('clamps') },
+    { why: 'Dos: sujetan la varilla contra la orilla de la mesa de trabajo mientras se corta y se lima, con una tablita debajo para no marcarla. Después sirven para prensar las dos capas de la cubierta mientras seca el Resistol', forWhat: 'Corte de la varilla y pegado de la cubierta', alternative: 'La de 3″ del mismo modelo (MXN 185); o un tornillo de banco', evidence: REELS_PRICES.clamps.evidence, evidenceDate: REELS_PRICES.clamps.date, need: 'requerido' },
   );
   add(
     { id: 'coupling-5-8', name: UNIT.coupling.label, category: 'mechanical', qty: 2, process: 'buy', supplier: unit('coupling') },
@@ -347,6 +376,11 @@ function addStructure(p: Project, d: Derived, add: Add): void {
 /** lo que comparten las dos obras: ventana, óptica, LED, control, alimentación, película y pantalla */
 function addOpticsAndControl(p: Project, d: Derived, add: Add): void {
   const reels = d.reels;
+  // cables del montaje de la mesa de dos tambores (visor de conexiones): los de potencia son de 18 AWG
+  const cables = cableCount();
+  const powerRuns = WIRES.filter((w) => w.cable === 'awg18' || w.cable === 'tip');
+  const groundRuns = powerRuns.filter((w) => w.color === 'negro').length;
+  const positiveRuns = powerRuns.length - groundRuns;
   // ventana y linterna (con dos tambores la placa y los soportes van en los trabajos de corte e impresión)
   if (!reels) add(
     { id: 'gate-plate', name: `Placa de ventana ${p.optics.gateWidthMm} × ${p.optics.gateHeightMm} mm en aluminio negro 1,5 mm con guías`, category: 'optical', qty: 1, material: 'aluminio-1.5', process: 'laser', dimsMm: { x: p.optics.gateWidthMm + 40, y: p.film.stripWidthMm + 30, z: 1.5 }, fabricate: { profile: 'outline', thicknessMm: 1.5 }, notes: 'Del lado de la lámpara: sus guías apoyan en los márgenes de la cara limpia. Del lado de la lente nada toca la película: ahí va la tinta' },
@@ -354,8 +388,8 @@ function addOpticsAndControl(p: Project, d: Derived, add: Add): void {
   );
   const orep = opticsReport(p.optics);
   add(
-    { id: `lens-${p.optics.focalMm}mm`, name: `Lente de ${p.optics.focalMm} mm f/${p.optics.fNumber} para réflex de 35 mm, con montura de enfoque (no sirve una CCTV C-mount)`, category: 'optical', qty: 1, process: 'buy', supplier: { name: 'segunda mano', unitCost: 800, currency: 'MXN' } },
-    { why: `Forma la imagen de ${orep.imageWidthMm.toFixed(0)} × ${orep.imageHeightMm.toFixed(0)} mm a ${(p.optics.throwMm / 1000).toFixed(1)} m; debe cubrir la diagonal de 37,7 mm del fotograma`, forWhat: 'Óptica', alternative: 'Lente de ampliadora de 50 mm', evidence: 'unverified', need: 'requerido' },
+    { id: `lens-${p.optics.focalMm}mm`, name: reels ? `Lente de ${p.optics.focalMm} mm f/${p.optics.fNumber} para réflex de 35 mm: Yongnuo YN50mm F1.8N (montura Nikon F, Ø74 × 60 mm según las tiendas, 203 g)` : `Lente de ${p.optics.focalMm} mm f/${p.optics.fNumber} para réflex de 35 mm, con montura de enfoque (no sirve una CCTV C-mount)`, category: 'optical', qty: 1, process: 'buy', supplier: { name: 'segunda mano', unitCost: 800, currency: 'MXN' } },
+    { why: `Forma la imagen de ${orep.imageWidthMm.toFixed(0)} × ${orep.imageHeightMm.toFixed(0)} mm a ${(p.optics.throwMm / 1000).toFixed(1)} m; debe cubrir la diagonal de 37,7 mm del fotograma${reels ? '. Eric ya la tiene. La película queda a 46,5 mm de la cara de su montura; se enfoca con su anillo, con el interruptor en MF. No trae anillo de diafragma: si al mirar por ella se ve cerrado, se abre con la palanca de la montura y hay que dejarla fija. La cuna I13 se rehízo para ella el 24-nov-2026: apoya en V su cuerpo fijo, con 72 mm de diámetro supuestos (la primera cuna, para un barril de Ø64, ya no sirve)' : ''}`, forWhat: 'Óptica', alternative: 'Lente de ampliadora de 50 mm', evidence: 'unverified', need: 'requerido' },
   );
   add(
     { id: 'condenser', name: 'Condensador: par de lentes plano-convexas Ø40 mm f≈50 mm en tubo impreso', category: 'optical', qty: 1, process: 'buy', supplier: { name: 'óptica / AliExpress', unitCost: 300, currency: 'MXN' } },
@@ -395,7 +429,7 @@ function addOpticsAndControl(p: Project, d: Derived, add: Add): void {
     add(
       // una de 1 kΩ por transistor (dos por motor) y una de repuesto; la mesa de dos tambores lleva cuatro
       { id: 'small-resistors', name: UNIT.resistors.label.replace('3 × 1 kΩ', `${reels ? 5 : 3} × 1 kΩ`), category: 'electronic', qty: reels ? 8 : 6, process: 'buy', supplier: unit('resistors') },
-      { why: `1 kΩ en las bases de los ${UNIT_EST.npn.sku}, 10 Ω entre el IR2101 y la compuerta, 10 kΩ de compuerta a tierra y en LIN. Las de 1/2 W son un poco más grandes y entran igual en la protoboard`, forWhat: 'Driver del LED y señales', alternative: 'Las mismas en 1/4 W, si hay todos los valores', evidence: 'read', evidenceDate: CART_DATE, need: 'requerido' },
+      { why: `1 kΩ en las bases de los ${STEREN.npn.sku}, 10 Ω entre el IR2101 y la compuerta, 10 kΩ de compuerta a tierra y en LIN. Las de 1/2 W son un poco más grandes y entran igual en la protoboard`, forWhat: 'Driver del LED y señales', alternative: 'Las mismas en 1/4 W, si hay todos los valores', evidence: 'read', evidenceDate: CART_DATE, need: 'requerido' },
     );
     add(
       { id: 'ceramic-caps', name: UNIT.ceramics.label, category: 'electronic', qty: 2, process: 'buy', supplier: unit('ceramics') },
@@ -435,16 +469,21 @@ function addOpticsAndControl(p: Project, d: Derived, add: Add): void {
   );
   add(
     { id: 'jumpers-hm', name: UNIT_EST.jumpersHM.label, category: 'wiring', qty: 1, process: 'buy', supplier: unitEst('jumpersHM') },
-    { why: 'De los pines de la placa de expansión a la protoboard, al sensor y a las entradas del driver', forWhat: 'Cableado', alternative: 'Cable de calibre 24 con terminales dupont', evidence: 'estimated', need: 'requerido' },
+    { why: reels ? `El montaje usa ${cables.hm}: la hembra en los pines del ESP32 y de los sensores, el macho en la protoboard. En la ficha de UNIT se elige «Macho-Hembra». Los ${cables.mm} macho-macho que van dentro de la protoboard salen de su kit, y otros ${Math.ceil(cables.tip / 2)} se parten a la mitad para las ${cables.tip} puntas del cable de 18 AWG` : 'De los pines de la placa de expansión a la protoboard, al sensor y a las entradas del driver', forWhat: 'Cableado', alternative: 'Cable de calibre 24 con terminales dupont', evidence: 'estimated', need: 'requerido' },
   );
   if (reels)
     add(
       { id: 'jumpers-hh', name: REELS_PRICES.jumpersHH.label, category: 'wiring', qty: 1, process: 'buy', supplier: offerSupplier('jumpersHH') },
-      { why: 'El bus I2C, 13 cables: 4 al AS5600 y 9 a los sensores de mano (el del tambor 2 lleva además su XSHUT). Para llegar a las tapas, unos 50 cm, cada uno va empalmado con uno hembra-macho de 20 cm', forWhat: 'Cableado', alternative: 'Cable de 6 hilos calibre 26 con terminales dupont hembra', evidence: REELS_PRICES.jumpersHH.evidence, evidenceDate: REELS_PRICES.jumpersHH.date, need: 'requerido' },
+      { why: 'El bus I2C, 13 cables: 4 al AS5600 y 9 a los sensores de mano (el del tambor 2 lleva además su XSHUT). Para llegar a las tapas, unos 50 cm, cada uno va empalmado con uno macho-hembra', forWhat: 'Cableado', alternative: 'Cable de 6 hilos calibre 26 con terminales dupont hembra', evidence: REELS_PRICES.jumpersHH.evidence, evidenceDate: REELS_PRICES.jumpersHH.date, need: 'requerido' },
+    );
+  if (reels)
+    add(
+      { id: 'solder', name: REELS_PRICES.solder.label, category: 'wiring', qty: 1, process: 'buy', supplier: offerSupplier('solder') },
+      { why: `Se sueldan los seis pines en escuadra de cada sensor de mano, los cables en los pads de los dos LM2596, los dos del LED y las ${cables.tip} puntas del cable de 18 AWG. Con núcleo de resina no hace falta pasta`, forWhat: 'Cableado', alternative: 'Rollo de 50 g (Steren SOL60-050, MXN 179) si se va a soldar más; sin plomo solo con un cautín de temperatura regulable', evidence: REELS_PRICES.solder.evidence, evidenceDate: REELS_PRICES.solder.date, need: 'requerido' },
     );
   add(
-    { id: 'wire-18awg', name: STEREN.wire.label, category: 'wiring', qty: reels ? 3 : 2, process: 'buy', supplier: steren('wire') },
-    { why: `${reels ? 'Lleva 24 V a los dos drivers y la corriente del LED' : 'Lleva 24 V y la corriente del LED'}: la mesa toma menos de 3 A y el 18 AWG sobra. Los dos hilos se separan con la uña; los jumpers delgados se quedan para las señales. En el LM2596 se suelda sobre el pad`, forWhat: 'Cableado', alternative: 'Dúplex polarizado POP18 transparente ($19/m en Steren; el hilo estañado es el −). El de 14 AWG también sirve, pero no entra en los agujeros del LM2596', evidence: 'read', evidenceDate: CART_DATE, need: 'requerido' },
+    { id: 'wire-18awg', name: STEREN.wire.label, category: 'wiring', qty: reels ? 4 : 2, process: 'buy', supplier: steren('wire') },
+    { why: `${reels ? 'Lleva 24 V a los dos drivers y la corriente del LED' : 'Lleva 24 V y la corriente del LED'}: la mesa toma menos de 3 A y el 18 AWG sobra. ${reels ? `Son ${powerRuns.length} tramos, ${positiveRuns} de positivo y ${groundRuns} de tierra: con 3 m cada uno tendría que salir de ${Math.floor(300 / positiveRuns)} cm o menos, sin un solo error; con 4 m hay holgura. ` : ''}Los dos hilos se separan con la uña; los jumpers delgados se quedan para las señales. En el LM2596 se suelda sobre el pad`, forWhat: 'Cableado', alternative: 'Dúplex polarizado POP18 transparente ($19/m en Steren; el hilo estañado es el −). El de 14 AWG también sirve, pero no entra en los agujeros del LM2596', evidence: 'read', evidenceDate: CART_DATE, need: 'requerido' },
   );
   if (p.film.syncMarks.enabled)
     add(
@@ -453,7 +492,7 @@ function addOpticsAndControl(p: Project, d: Derived, add: Add): void {
     );
   add(
     { id: 'psu-24v-5a', name: UNIT.psu24.label, category: 'electronic', qty: 1, process: 'buy', supplier: unit('psu24') },
-    { why: `${reels ? 'Alimenta los dos drivers y el LED: los motores toman en promedio menos de 1 A cada uno y el DM542 no arranca con 12 V' : 'Alimenta driver y LED; el DM542 no arranca con 12 V'}. Entrada automática de 100 a 240 V, sin selector${reels ? '. Va de pie en el hueco de 199 × 43 mm entre los topes E08 y el marco E07, con 108,5 mm de alto: sobra holgura, así que se pega al piso con cinta doble cara' : ''}`, forWhat: 'Alimentación', alternative: 'Mean Well LRS-100-24 (4,5 A, 129 × 97 × 30 mm). La de 25 A de UNIT (215 × 115 × 50 mm) no cabe', evidence: 'read', evidenceDate: CART_DATE, need: 'requerido' },
+    { why: `${reels ? 'Alimenta los dos drivers y el LED: los motores toman en promedio menos de 1 A cada uno y el DM542 no arranca con 12 V' : 'Alimenta driver y LED; el DM542 no arranca con 12 V'}. Entrada automática de 100 a 240 V: no tiene selector${reels ? '. Va de pie en el hueco de 199 × 43 mm entre los topes E08 y el marco E07, con 108,5 mm de alto: sobra holgura, así que se pega al piso con cinta doble cara' : ''}`, forWhat: 'Alimentación', alternative: 'LRS-100-24 (4,5 A, 129 × 97 × 30 mm). La de 25 A de UNIT (215 × 115 × 50 mm) no cabe', evidence: 'read', evidenceDate: ORDER_DATE, need: 'requerido' },
   );
   if (reels)
     add(

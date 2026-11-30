@@ -1,0 +1,19 @@
+{
+  "date": "30/11/2026",
+  "base": "acrilico",
+  "sheetMm": 6,
+  "laser": [
+    "laser/mesa-tambores-acrilico-transparente-6mm-hoja-1.svg",
+    "laser/mesa-tambores-acrilico-transparente-6mm-hoja-1.dxf",
+    "laser/mesa-tambores-acrilico-transparente-6mm.pdf",
+    "laser/mesa-tambores-acrilico-transparente-6mm-opcionales-hoja-1.svg",
+    "laser/mesa-tambores-acrilico-transparente-6mm-opcionales-hoja-1.dxf",
+    "laser/mesa-tambores-acrilico-transparente-6mm-opcionales.pdf"
+  ],
+  "stl": [
+    "impresion-3d/I17-calza-tambor-2-piezas.stl",
+    "impresion-3d/I18-calza-brazo-1-pieza.stl"
+  ],
+  "zip": "mesa-tambores-acrilico-6mm-taller.zip",
+  "zipBytes": 497546
+}

@@ -3,7 +3,7 @@ import { pointInPolygon } from '@aminoacid/omega/fabricate';
 import { deriveProject } from '../core/project';
 import { reelsDemoProject } from '../core/video';
 import { buildReelsStructure, REELS_FEET, shaftCuts, shaftCutsText, type LaserPart, type V3 } from './structure';
-import { PSU_MM } from './assembly';
+import { PSU_MM, reelsAssemblyProblems } from './assembly';
 import { laserQuantities, printQuantities } from '../fabricate/quantities';
 import { reelsPrintedParts } from '../fabricate/printed';
 import { laserRequestText, printRequestText } from '../fabricate/shops';
@@ -80,9 +80,14 @@ describe('mesa de dos tambores: estructura de corte láser sin tornillos (ADR-00
     expect(B.floorTop + PSU_MM.w).toBeLessThan(-B.deckT);
   });
 
-  it('en cada arista de la caja los dientes de una pieza llenan las muescas de la otra: nunca se enciman y solo queda la holgura entre acrílicos', () => {
-    const faces = ['E01', 'E02', 'E03', 'A01', 'A02', 'A03', 'A04'].map(byId);
-    const B = st.asm.base;
+  it.each([
+    ['MDF', st],
+    ['acrílico de 5 mm', buildReelsStructure(p, d, { base: 'acrilico' })],
+    ['acrílico de 6 mm', buildReelsStructure(p, d, { base: 'acrilico', mdfMm: 6 })],
+  ] as const)('en cada arista de la caja los dientes de una pieza llenan las muescas de la otra: nunca se enciman y solo quedan las holguras (%s)', (_, s) => {
+    const sid = (id: string) => s.parts.find((x) => x.id === id)!;
+    const faces = ['E01', 'E02', 'E03', 'A01', 'A02', 'A03', 'A04'].map(sid);
+    const B = s.asm.base;
     const tA = B.acrT;
     const wx = [B.x0 + B.inset, B.x1 - B.inset];
     const wzF = B.z1 - B.inset;
@@ -95,7 +100,7 @@ describe('mesa de dos tambores: estructura de corte láser sin tornillos (ADR-00
     for (let z = B.z0 + 0.43; z < wzF; z += 1.37) for (const y of ys) for (const x of xs) samples.push([x, y, z]);
     for (let y = B.bottom + 0.43; y < 0; y += 1.37) for (const x of xs) for (const z of zs) samples.push([x, y, z]);
     // la ventana de cada cuña entra 0,5 mm en la tapa trasera a propósito
-    const wedge = (q: V3) => q[2] < B.z0 + tA && q[1] > -2 * B.layerT && byId('E09').frames.some((f) => Math.abs(q[0] - (f.o[0] + B.mdfT / 2)) < 4);
+    const wedge = (q: V3) => q[2] < B.z0 + tA && q[1] > -2 * B.layerT && sid('E09').frames.some((f) => Math.abs(q[0] - (f.o[0] + B.mdfT / 2)) < 4);
     let one = 0;
     let gaps = 0;
     for (const q of samples) {
@@ -106,8 +111,10 @@ describe('mesa de dos tambores: estructura de corte láser sin tornillos (ADR-00
       else gaps++;
     }
     expect(one).toBeGreaterThan(1500);
-    // los huecos son la holgura de 0,1 mm entre dientes de acrílico: pocos puntos caen en ella
-    expect(gaps / (one + gaps)).toBeLessThan(0.01);
+    // los huecos son la holgura de 0,1 mm entre dientes de acrílico y el milímetro de más a lo largo de cada ranura de
+    // pared en piso y cubierta (ADR-0020): pocos puntos caen en ellos
+    expect(gaps).toBeGreaterThan(0);
+    expect(gaps / (one + gaps)).toBeLessThan(0.03);
   });
 
   it('las paredes de acrílico quedan atrapadas: sus pestañas entran en ranuras cerradas del piso y de la cubierta', () => {
@@ -132,11 +139,40 @@ describe('mesa de dos tambores: estructura de corte láser sin tornillos (ADR-00
         return Math.round(Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) * 100) / 100;
       });
     };
-    // ranuras de las torres (MDF) y de las paredes (acrílico)
-    expect(shortSides(st)).toContain(5.5);
-    expect(shortSides(st)).toContain(3);
-    expect(shortSides(s2)).toContain(5.7);
-    expect(shortSides(s2)).toContain(2.8);
+    // ranuras de las torres (MDF) y de las paredes (acrílico): 0,2 mm más anchas que el espesor (ADR-0020)
+    expect(shortSides(st)).toContain(5.7);
+    expect(shortSides(st)).toContain(3.2);
+    expect(shortSides(s2)).toContain(5.9);
+    expect(shortSides(s2)).toContain(3);
+    // y ninguna del ancho justo del material, como las que entraron a martillazos
+    expect(shortSides(st)).not.toContain(5.5);
+    expect(shortSides(st)).not.toContain(3);
+  });
+
+  it('las ranuras de las pestañas son más largas que la pestaña: 1 mm, medio en cada punta (ADR-0020)', () => {
+    const floor = byId('E01');
+    const sizes = floor.profile.holes!.filter((h) => h.length === 4).map((h) => {
+      const xs = h.map((q) => q.x);
+      const ys = h.map((q) => q.y);
+      const w = Math.max(...xs) - Math.min(...xs);
+      const l = Math.max(...ys) - Math.min(...ys);
+      return [Math.round(Math.min(w, l) * 100) / 100, Math.round(Math.max(w, l) * 100) / 100];
+    });
+    // torres: pestaña de 8 mm → ranura de 9; marco y topes de la fuente: 12 → 13
+    expect(sizes).toContainEqual([5.7, 9]);
+    expect(sizes).toContainEqual([5.7, 13]);
+    // las paredes: cada ranura de 3,2 mide lo que la pestaña de abajo de su pared más 1 mm
+    const tabLengths = ['A01', 'A02', 'A03'].flatMap((id) => {
+      const o = byId(id).profile.outer;
+      const minV = Math.min(...o.map((q) => q.y));
+      return o.flatMap((q, i) => {
+        const r = o[(i + 1) % o.length];
+        return Math.abs(q.y - minV) < 1e-6 && Math.abs(r.y - minV) < 1e-6 ? [Math.abs(r.x - q.x)] : [];
+      });
+    });
+    const wallSlots = sizes.filter(([w]) => w === 3.2);
+    expect(wallSlots.length).toBeGreaterThan(10);
+    for (const [, l] of wallSlots) expect(tabLengths.some((tl) => Math.abs(l - (tl + 1)) < 0.02), `ranura de ${l}`).toBe(true);
   });
 
   it('cada pieza que va en la mesa entra en uno de los 12 pasos del ensamble', () => {
@@ -230,5 +266,130 @@ describe('mesa de dos tambores: estructura de corte láser sin tornillos (ADR-00
     expect(u).toContain('Ø22,05');
     // lo que se manda a los talleres no lleva precios ni tarifas
     for (const txt of [t, u]) expect(txt).not.toMatch(/\$|MXN|FIC/);
+  });
+
+  describe('la versión de acrílico (ADR-0020)', () => {
+    const sa = buildReelsStructure(p, d, { base: 'acrilico' });
+    const s6 = buildReelsStructure(p, d, { base: 'acrilico', mdfMm: 6 });
+    const aa = sa.asm;
+    const a6 = s6.asm;
+    const am = st.asm;
+    const byIdA = (id: string) => sa.parts.find((x) => x.id === id)!;
+    const dims = (s: typeof st, id: string) =>
+      s.parts
+        .find((x) => x.id === id)!
+        .profile.holes!.map((h) => {
+          const xs = h.map((q) => q.x);
+          const ys = h.map((q) => q.y);
+          return [Math.round((Math.max(...xs) - Math.min(...xs)) * 100) / 100, Math.round((Math.max(...ys) - Math.min(...ys)) * 100) / 100].sort((x, y) => x - y);
+        });
+
+    it('por omisión, piso, cubierta y torres son de acrílico de 5 mm (lo que eligió Eric) y no hay problemas', () => {
+      for (const s of [sa, s6]) {
+        expect(s.problems).toEqual([]);
+        expect(reelsAssemblyProblems(s.asm, d)).toEqual([]);
+        expect(s.base).toBe('acrilico');
+      }
+      for (const id of ['E01', 'E02', 'E03', 'E04', 'E05', 'E06', 'E07', 'E08', 'E09', 'E10', 'E11']) {
+        expect(byIdA(id).material, id).toBe('acrilico-base');
+        expect(byIdA(id).thicknessMm, id).toBe(5);
+      }
+      for (const id of ['A01', 'A02', 'A03', 'A04', 'A05', 'N01']) expect(byIdA(id).material, id).toBe(byId(id).material);
+      // más delgado que 5 mm los tambores quedarían demasiado altos
+      expect(reelsAssemblyProblems(buildReelsStructure(p, d, { base: 'acrilico', mdfMm: 4.5 }).asm, d).join(' ')).toMatch(/demasiado delgada/);
+    });
+
+    it('las paredes y la tapa trasera ya cortadas para el MDF sirven: mismo alto de adentro y pestañas en el mismo lugar', () => {
+      for (const s of [sa, s6]) {
+        expect(s.asm.base.innerH).toBeCloseTo(am.base.innerH, 6);
+        expect(s.asm.base.x1 - s.asm.base.x0).toBeCloseTo(am.base.x1 - am.base.x0, 6);
+        expect(s.asm.base.z1 - s.asm.base.z0).toBeCloseTo(am.base.z1 - am.base.z0, 6);
+        for (const id of ['A01', 'A02', 'A03', 'A04']) {
+          const us = (part: { profile: { outer: { x: number }[] } }) => [...new Set(part.profile.outer.map((q) => q.x.toFixed(3)))].sort();
+          expect(us(s.parts.find((x) => x.id === id)!), id).toEqual(us(byId(id)));
+        }
+      }
+      expect(am.base.innerH).toBeCloseTo(108.5, 6);
+      // tres capas de 5 en lugar de 5,5: la mesa baja 1,5 mm; con 6, sube 1,5
+      expect(aa.base.innerH + aa.base.floorT + aa.base.deckT).toBeCloseTo(123.5, 6);
+      expect(a6.base.innerH + a6.base.floorT + a6.base.deckT).toBeCloseTo(126.5, 6);
+    });
+
+    it('con 5 mm, un separador baja la copa y el brazo queda donde estaba; los tambores suben medio milímetro', () => {
+      expect(aa.shims).toEqual({ reel: 0, arm: 0, cup: 1 });
+      expect(aa.reelLift).toBeCloseTo(0.5, 6);
+      // toda la pila del pivote, como con el MDF: brazo, casquillo, copa, imán y AS5600
+      expect(aa.pivotStack.armY[0]).toBeCloseTo(am.pivotStack.armY[0], 6);
+      expect(aa.pivotStack.armY[1]).toBeCloseTo(am.pivotStack.armY[1], 6);
+      expect(aa.pivotStack.bossTopY).toBeCloseTo(am.pivotStack.bossTopY, 6);
+      expect(aa.pivotStack.cupY).toEqual(am.pivotStack.cupY);
+      expect(aa.as5600.y).toBeCloseTo(am.as5600.y, 6);
+      // el separador llena lo que le falta a la cubierta
+      expect(-aa.pivotStack.cupY[1] - aa.base.deckT).toBeCloseTo(1, 6);
+      // los tambores: medio milímetro más arriba, dentro del milímetro de margen de sus bridas
+      expect(aa.deckBearingTopY - am.deckBearingTopY).toBeCloseTo(0.5, 6);
+      expect(aa.filmBottom - aa.flangeLowY - aa.reelLift).toBeGreaterThanOrEqual(0.5);
+      // las impresas son las mismas: solo se suma el separador
+      const pm = reelsPrintedParts(p, d, {}, am);
+      const pa = reelsPrintedParts(p, d, {}, aa);
+      expect(pa.map((q) => q.id)).toEqual([...pm.map((q) => q.id), 'I19']);
+      for (const q of pm) {
+        const r = pa.find((x) => x.id === q.id)!;
+        expect(r.bboxMm, q.id).toEqual(q.bboxMm);
+        expect(r.solidCm3, q.id).toBeCloseTo(q.solidCm3, 6);
+      }
+      // la varilla de los tambores y la de las guías se acortan; rodillo y pivote no cambian
+      const cut = (s: typeof st) => Object.fromEntries(shaftCuts(s.asm).map((c) => [c.id, c.mm]));
+      expect(cut(sa)).toEqual({ reel: 98, guide: 66.5, dancer: 60.5, pivot: 40 });
+    });
+
+    it('con 6 mm, dos calzas regresan tambores y brazo tensor a la altura de la película', () => {
+      expect(a6.shims).toEqual({ reel: 0.5, arm: 1, cup: 0 });
+      expect(a6.reelLift).toBe(0);
+      expect(am.shims).toEqual({ reel: 0, arm: 0, cup: 0 });
+      expect(a6.deckBearingTopY).toBeCloseTo(am.deckBearingTopY, 6);
+      expect(a6.pivotStack.armY[0]).toBeCloseTo(am.pivotStack.armY[0], 6);
+      expect(a6.pivotStack.bossTopY).toBeCloseTo(am.pivotStack.bossTopY, 6);
+      expect(a6.pivotStack.magnetFaceY - a6.as5600.y).toBeCloseTo(am.pivotStack.magnetFaceY - am.as5600.y, 6);
+      const pm = reelsPrintedParts(p, d, {}, am);
+      const pa = reelsPrintedParts(p, d, {}, a6);
+      expect(pa.map((q) => q.id)).toEqual([...pm.map((q) => q.id), 'I17', 'I18']);
+      for (const q of pm) expect(pa.find((x) => x.id === q.id)!.bboxMm, q.id).toEqual(q.bboxMm);
+    });
+
+    it('en acrílico nada entra a presión: ranuras 0,3 mm más anchas y 1 mm más largas, 608 y ejes deslizantes', () => {
+      expect(sa.fit.acrossMm).toBe(0.3);
+      expect(sa.fit.alongMm).toBe(1);
+      // torres en el piso y en la contracubierta; paredes de 3 mm; ninguna del ancho justo
+      expect(dims(sa, 'E01')).toContainEqual([5.3, 9]);
+      expect(dims(sa, 'E03')).toContainEqual([5.3, 9]);
+      expect(dims(s6, 'E01')).toContainEqual([6.3, 9]);
+      expect(dims(sa, 'E01').some(([w]) => w === 3.3)).toBe(true);
+      expect(dims(sa, 'E01').some(([w]) => w === 3 || w === 5)).toBe(false);
+      // el marco y los topes de la fuente de MDF que ya están cortados también entran: ranura de 5,5 + 0,3
+      expect(dims(sa, 'E01')).toContainEqual([5.8, 13]);
+      const near = (x: number, v: number, tol = 0.05) => Math.abs(x - v) < tol;
+      expect(dims(sa, 'E02').some(([w, h]) => near(w, 22.1) && near(h, 22.1))).toBe(true);
+      expect(dims(sa, 'E06').some(([w, h]) => near(w, 22.1) && near(h, 22.1))).toBe(true);
+      expect(dims(sa, 'E02').some(([w, h]) => near(w, 8) && near(h, 8))).toBe(true);
+    });
+
+    it('los pasos dicen cómo armarla sin forzar el acrílico, con sus piezas nuevas y sin cola blanca', () => {
+      for (const s of [sa, s6]) {
+        expect(s.steps).toHaveLength(12);
+        const all = s.steps.flatMap((x) => x.text).join(' ');
+        expect(all).not.toMatch(/a presión|cola blanca/i);
+        expect(all).toMatch(/cemento para acrílico/);
+        expect(s.steps.flatMap((x) => x.parts)).not.toContain('glue-wood');
+        const named = new Set(s.steps.flatMap((x) => x.parts));
+        for (const part of s.parts.filter((x) => x.frames.length)) expect(named.has(part.id), part.id).toBe(true);
+      }
+      // 5 mm: limar las pestañas de arriba de las paredes y el separador de la copa
+      expect(sa.steps[3].text.join(' ')).toMatch(/limar 1 mm/);
+      expect(sa.steps[4].parts).toContain('I19');
+      // 6 mm: las calzas
+      expect(s6.steps[5].parts).toContain('I17');
+      expect(s6.steps[6].parts).toContain('I18');
+    });
   });
 });

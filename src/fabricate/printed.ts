@@ -9,7 +9,7 @@
 // epóxico) o Ø8,2 (holgado, pegado).
 import type { Manifold, ManifoldToplevel } from 'manifold-3d';
 import type { Derived, Project } from '../core/project';
-import { buildReelsAssembly, type ReelsAssembly } from '../mech/assembly';
+import { buildReelsAssembly, LENS_YN50, type ReelsAssembly } from '../mech/assembly';
 import { hoodPins } from '../mech/structure';
 
 export interface PrintedPart {
@@ -50,16 +50,23 @@ function kit(mf: ManifoldToplevel) {
   return { Manifold, CrossSection, seg, cyl, cone, box, lathe, union };
 }
 
+/** diámetro supuesto del cuerpo fijo de la lente, donde apoya en la cuna (mm) */
+export const LENS_SEAT_MM = LENS_YN50.seatMm;
+
 export interface PrintedOptions {
-  /** diámetro del barril de la lente que se consiga (mm) */
+  /** diámetro medido del cuerpo fijo de la lente, donde apoya en la cuna (mm) */
   lensDiameterMm?: number;
 }
 
 /** las piezas impresas de la mesa de dos tambores */
 export function reelsPrintedParts(p: Project, d: Derived, opts: PrintedOptions = {}, a: ReelsAssembly = buildReelsAssembly(p, d)): PrintedPart[] {
   const gap = a.flangeHighY - a.flangeLowY;
-  const deckT = a.base.deckT;
-  const bossH = a.flangeLowY - a.deckBearingTopY;
+  // las espigas de las impresas miden lo que la cubierta para la que se imprimieron (ADR-0020: con la de acrílico, más
+  // gruesa, quedan un poco adentro)
+  const deckT = a.print.deckT;
+  // el cubo se imprimió para el 608 de la cubierta para la que se imprimió todo (con la de acrílico, la calza o el
+  // margen de las bridas absorben la diferencia)
+  const bossH = a.flangeLowY - (7 - a.print.layerT);
   const coreRo = a.coreR;
   const coreRi = coreRo - 2;
   const R = a.R;
@@ -383,30 +390,46 @@ export function reelsPrintedParts(p: Project, d: Derived, opts: PrintedOptions =
   });
 
   // --- I13 cuna de la lente ---------------------------------------------------------------------------------------------
-  const lensR = (opts.lensDiameterMm ?? 64) / 2 + 0.2;
+  // Para la Yongnuo YN50mm F1.8N de Eric (Ø74 × 60 mm y 203 g según las tiendas; perfil visto en fotos, sin medir): detrás
+  // de la montura el barril se angosta, sigue un cuerpo fijo cilíndrico (donde dice YONGNUO) y al frente va el anillo de
+  // enfoque, que es lo más ancho. La lente apoya solo en el cuerpo fijo, sobre una V de 90°: una V centra cualquier
+  // diámetro, y si el cuerpo no mide lo supuesto el eje solo sube o baja 0,7 mm por cada milímetro de diferencia.
+  const lensD = opts.lensDiameterMm ?? LENS_SEAT_MM;
   const zF = a.base.z1;
+  const wallZ = zF - a.base.inset;
   const lensMount = p.optics.filmToLensMm - 5;
+  // la V queda bajo el cuerpo fijo: de 9 a 25 mm de la cara de la montura
+  const seatZ: [number, number] = [lensMount + LENS_YN50.seatZ[0], lensMount + LENS_YN50.seatZ[1]];
+  const vY = fm - (lensD / 2) * Math.SQRT2;
+  const blockTop = 8;
+  // Las espigas van al tope de adelante de sus ranuras (±3 mm, de 6,2 de ancho para una espiga de 5,8) y el talón contra
+  // la pared de acrílico, 8 mm adentro del canto de la cubierta: entre los dos sostienen el peso de la lente, que jala
+  // la cuna hacia adelante y hacia abajo. Sin el talón la cuna solo tocaría el canto de la cubierta y cabecearía.
+  const seatGap = 0.5;
+  const pegZ = (q: { y: number }) => q.y + 3.2;
   parts.push({
     id: 'I13',
     file: 'I13-cuna-lente.stl',
     name: 'Cuna de la lente',
     qty: 1,
-    role: `Se cuelga del frente: su ceja apoya en la cubierta con dos espigas I16 que corren en las ranuras (±3 mm para enfocar) y el barril de Ø${(2 * lensR - 0.4).toFixed(0)} mm descansa en dos cunas; una liga o un cincho de velcro por sus ranuras lo sujeta`,
+    role: `Se cuelga del frente: su ceja apoya en la cubierta con dos espigas I16 al tope de adelante de sus ranuras y su talón, en la pared de acrílico. El cuerpo fijo de la lente (Ø${lensD.toFixed(0)} mm supuestos, donde dice YONGNUO) descansa en una V de 90°, sujeto con un cincho por las dos muescas; el anillo de enfoque queda libre al frente`,
     step: 8,
-    print: 'De lado (el costado de 80 mm sobre la cama): todo es extrusión salvo las cunas, que cierran a 45°',
-    solidCm3: (80 * 23 * 4 + 80 * 44 * 4 + 64 * 70 * 4 + 2 * 64 * 30 * 4) / 1000,
-    fill: 0.55,
-    bboxMm: [44 + 70, 80, 80],
+    print: 'De lado (un costado de 80 mm sobre la cama): todo es extrusión salvo la V, que cierra a 45°. Sin soportes',
+    solidCm3: (80 * 4 * (zF + seatGap + 4 - 6) + 80 * 44 * 4 + 80 * 8 * (a.base.inset + seatGap) + 80 * 4 * (seatZ[1] + 2 - zF - seatGap - 4) + (80 * (blockTop + 36) - (blockTop - vY) ** 2) * (seatZ[1] - seatZ[0])) / 1000,
+    fill: 0.5,
+    bboxMm: [seatZ[1] + 2 - 6, 40 + blockTop, 80],
     build: (mf) => {
       const k = kit(mf);
-      // en coordenadas de la mesa; al final se acuesta para imprimir (x de la mesa → z)
-      const hook = k.box(-40, 40, 0, 4, 6, zF + 4);
-      const drop = k.box(-40, 40, -40, 4, zF, zF + 4);
-      const shelf = k.box(-32, 32, -40, -36, zF, zF + 70);
-      const saddles = [lensMount + 6, lensMount + 30].map((zc) => k.box(-32, 32, -36, fm - 8, zc - 2, zc + 2).subtract(k.cyl(lensR, 8, zc - 4).translate([0, fm, 0])));
-      const dowels = a.lensPegs.map((q) => k.cyl(3.1, 8, -2).rotate([90, 0, 0]).translate([q.x - a.gate.x, 6, q.y]));
-      const straps = [-1, 1].map((s) => k.box(s * 32 - 2, s * 32 + 2, -41, -35, zF + 30, zF + 50));
-      const solid = k.union([hook, drop, shelf, ...saddles]).subtract(k.union([...dowels, ...straps]));
+      // en coordenadas de la mesa, ya sentada; al final se acuesta para imprimir (x de la mesa → z)
+      const hook = k.box(-40, 40, 0, 4, 6, zF + seatGap + 4);
+      const drop = k.box(-40, 40, -40, 4, zF + seatGap, zF + seatGap + 4);
+      const heel = k.box(-40, 40, -40, -32, wallZ, zF + seatGap);
+      const shelf = k.box(-40, 40, -40, -36, zF + seatGap, seatZ[1] + 2);
+      const vee = k.CrossSection.ofPolygons([[[0, vY], [60, vY + 60], [-60, vY + 60]]]).extrude(seatZ[1] - seatZ[0] + 2).translate([0, 0, seatZ[0] - 1]);
+      const block = k.box(-40, 40, -36, blockTop, seatZ[0], seatZ[1]).subtract(vee);
+      const dowels = a.lensPegs.map((q) => k.cyl(3.1, 8, -2).rotate([90, 0, 0]).translate([q.x - a.gate.x, 6, pegZ(q)]));
+      const straps = [-1, 1].map((s) => k.box(s * 39.25 - 1.25, s * 39.25 + 1.25, -41, blockTop + 1, seatZ[0] + 1.5, seatZ[1] - 1.5));
+      const solid = k.union([hook, drop, heel, shelf, block]).subtract(k.union([...dowels, ...straps]));
       return solid.rotate([0, -90, 0]).translate([0, 0, 40]);
     },
   });
@@ -439,7 +462,7 @@ export function reelsPrintedParts(p: Project, d: Derived, opts: PrintedOptions =
   });
 
   // --- I15 ancla del resorte e I16 espigas -----------------------------------------------------------------------------
-  const L5 = a.base.layerT;
+  const L5 = a.print.layerT;
   parts.push({
     id: 'I15',
     file: 'I15-ancla-resorte.stl',
@@ -469,6 +492,49 @@ export function reelsPrintedParts(p: Project, d: Derived, opts: PrintedOptions =
     bboxMm: [5.8, 5.8, 18],
     build: (mf) => kit(mf).cyl(2.9, 18),
   });
+  // --- I17 e I18 calzas (ADR-0020) ---------------------------------------------------------------------------------------
+  // con la cubierta más gruesa que aquella para la que se imprimió todo, el cubo de cada tambor y el brazo tensor apoyan
+  // en una rondana delgada sobre la pista interior de su 608 (Ø11,5: no toca el sello)
+  const shim = (id: string, file: string, name: string, qty: number, h: number, role: string, step: number) =>
+    parts.push({
+      id,
+      file,
+      name: `${name} de ${String(h).replace('.', ',')} mm`,
+      qty,
+      role,
+      step,
+      print: 'Acostada. Capa de 0,1 mm para que salga del espesor justo; 100 % de relleno',
+      solidCm3: (Math.PI * (5.75 * 5.75 - 4.15 * 4.15) * h) / 1000,
+      fill: 1,
+      bboxMm: [11.5, 11.5, h],
+      build: (mf) => {
+        const k = kit(mf);
+        return k.cyl(5.75, h).subtract(k.cyl(4.15, h + 2, -1));
+      },
+    });
+  if (a.shims.reel > 0) shim('I17', 'I17-calza-tambor.stl', 'Calza del tambor', 2, a.shims.reel, `Rondana Ø11,5 × Ø8,3 sobre la pista interior del 608 de la cubierta: el cubo del tambor apoya en ella y queda a la altura de la película con la cubierta de acrílico`, 6);
+  if (a.shims.cup > 0) {
+    // I19: con la cubierta más delgada, el separador baja la copa del pivote (y con ella el 608 y el brazo)
+    const h = a.shims.cup;
+    const pegs = [Math.PI / 2, Math.PI, -Math.PI / 2].map((t) => ({ x: 15 * Math.cos(t), y: -15 * Math.sin(t) }));
+    parts.push({
+      id: 'I19',
+      file: 'I19-separador-copa.stl',
+      name: `Separador de la copa del pivote de ${String(h).replace('.', ',')} mm`,
+      qty: 1,
+      role: 'Disco entre la copa del pivote (I05) y la contracubierta: sus tres barrenos pasan por las espigas de la copa y el del centro deja pasar el 608. Con la cubierta más delgada que aquella para la que se imprimió la copa, la baja para que el brazo tensor y su rodillo queden a la altura de la película',
+      step: 5,
+      print: 'Acostado. Capa de 0,1 o 0,2 mm para que salga del espesor justo; 100 % de relleno',
+      solidCm3: (Math.PI * (19.5 * 19.5 - 11.2 * 11.2) * h) / 1000,
+      fill: 1,
+      bboxMm: [39, 39, h],
+      build: (mf) => {
+        const k = kit(mf);
+        return k.cyl(19.5, h).subtract(k.union([k.cyl(11.2, h + 2, -1), ...pegs.map((q) => k.cyl(2.8, h + 2, -1, q.x, q.y))]));
+      },
+    });
+  }
+  if (a.shims.arm > 0) shim('I18', 'I18-calza-brazo.stl', 'Calza del brazo tensor', 1, a.shims.arm, 'Rondana Ø11,5 × Ø8,3 sobre la pista interior del 608 de arriba del pivote: el brazo apoya en ella y el rodillo tensor queda a la altura de la película', 7);
   // el nombre del archivo dice cuántas copias trae: el STL ya las lleva acomodadas en la cama (ver printPlate), así que
   // cada archivo se imprime una sola vez
   for (const q of parts) q.file = stlName(q);

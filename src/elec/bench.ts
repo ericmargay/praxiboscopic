@@ -1,13 +1,13 @@
 // Escena 3D del visor de conexiones (ADR-0015): la electrónica de la mesa de dos tambores extendida sobre un banco,
 // con cada cable de punta a punta. Las piezas son las del catálogo a escala real (`src/three/parts.ts`); lo que se
 // conecta, dónde y en qué paso sale de `wiring.ts`. Aquí solo se dibuja: colocar, tender los cables, resaltar el
-// paso, seleccionar y rotular los pines.
+// paso, seleccionar y rotular los pines. Sirve para los dos montajes: el completo y la prueba de motores (ADR-0018).
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { PSU_MM } from '../mech/assembly';
-import { BREADBOARD, ESP32_ROW, PITCH, box, buildKind, cyl, mat } from '../three/parts';
-import { CABLE, COLOR_LABEL, ESP32_J2, ESP32_J3, WIRE_COLOR, WIRING, parseHole, refText, splitRef, type ElecComponent, type Hole, type Wire } from './wiring';
+import { BREADBOARD, ESP32_ROW, PITCH, T7S3, box, buildKind, cyl, mat } from '../three/parts';
+import { CABLE, COLOR_LABEL, ESP32_J2, ESP32_J3, T7S3_ROW, T7S3_SILK, WIRE_COLOR, WIRING, parseHole, refText, splitRef, type ElecComponent, type Hole, type Wire, type Wiring } from './wiring';
 
 export type Sel = { kind: 'component' | 'wire'; id: string } | null;
 /** qué cables se ven: hasta el paso (los del paso, resaltados), solo los del paso, o todos */
@@ -17,7 +17,7 @@ export interface Bench {
   readonly element: HTMLElement;
   setStep(n: number, mode: ViewMode): void;
   select(sel: Sel, focus?: boolean): void;
-  /** ESP32 volteado, con las patas hacia arriba (suelto), o derecho (en su placa de expansión) */
+  /** ESP32 volteado, con las patas hacia arriba (suelto), o derecho (en su placa de expansión). La T7-S3 siempre va volteada */
   setFlipped(v: boolean): void;
   view(kind: 'iso' | 'top' | 'step'): void;
   onSelect: (sel: Sel) => void;
@@ -53,6 +53,7 @@ const PLACE: Record<string, { x: number; z: number; rot?: number; y?: number }> 
   'motor-1': { x: -135, z: 72, rot: Math.PI },
   'motor-2': { x: 205, z: 72, rot: Math.PI },
   esp32: { x: -45, z: 64 },
+  t7s3: { x: -45, z: 60 },
   'hand-sensor-1': { x: -112, z: 128 },
   'hand-sensor-2': { x: -72, z: 128 },
   as5600: { x: -32, z: 128 },
@@ -204,6 +205,12 @@ function localTerminals(c: ElecComponent, obj: THREE.Object3D): Record<string, T
       ESP32_J3.forEach((id, k) => (out[id] = v(22.86 - k * PITCH, -6, ESP32_ROW / 2)));
       return out;
     }
+    case 't7s3': {
+      // la hilera del pin 7: la interior del lado +z, con el primer pin junto a la antena (+x)
+      const out: Record<string, THREE.Vector3> = {};
+      T7S3_ROW.forEach((id, k) => (out[id] = v(T7S3.x0 - k * PITCH, -6, T7S3.inner / 2)));
+      return out;
+    }
     case 'vl53l4cd': {
       const out: Record<string, THREE.Vector3> = {};
       c.pins.forEach((p, k) => (out[p.id] = v(-6.35 + k * PITCH, 1.8, -10.2)));
@@ -225,7 +232,7 @@ function localTerminals(c: ElecComponent, obj: THREE.Object3D): Record<string, T
 
 const RADIUS: Record<Wire['cable'], number> = { ac: 1.3, awg18: 1.0, tip: 0.85, motor: 0.6, mm: 0.55, hm: 0.55, hh: 0.55 };
 
-export function createBench(): Bench {
+export function createBench(wr: Wiring = WIRING): Bench {
   const element = document.createElement('div');
   element.className = 'ev-stage';
   const canvas = document.createElement('canvas');
@@ -275,7 +282,6 @@ export function createBench(): Bench {
   grid.raycast = () => {};
   scene.add(bench, grid);
 
-  const wr = WIRING;
   const root = new THREE.Group();
   scene.add(root);
 
@@ -300,7 +306,7 @@ export function createBench(): Bench {
     const pts = Object.values(c.mount!).map((h) => holePos(h));
     const mid = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
     obj.position.copy(mid);
-    // el 2N3904 trae la cara plana hacia −z: aquí va hacia la fila a (+z)
+    // el transistor trae la cara plana hacia −z: aquí va hacia la fila a (+z)
     if (c.kind === 'npn') obj.rotation.y = Math.PI;
     if (c.kind === 'cap1000') obj.position.y = BREADBOARD.h;
   }
@@ -368,6 +374,10 @@ export function createBench(): Bench {
     for (const { c, obj } of nodes.values()) {
       // el cable, el fusible y la resistencia de potencia no traen nada impreso en sus puntas
       if (c.mount || !c.pins.length || c.kind === 'ac' || c.kind === 'fuse' || c.kind === 'res10w') continue;
+      if (c.kind === 't7s3') {
+        t7Text(c, obj);
+        continue;
+      }
       const center = new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
       for (const p of c.pins) {
         const ref = `${c.id}.${p.id}`;
@@ -401,6 +411,34 @@ export function createBench(): Bench {
         pinText.add(t);
       }
     }
+  }
+
+  /**
+   * Los letreros de las cuatro hileras de la T7-S3, como en su serigrafía: los de las hileras interiores, sobre la
+   * placa y hacia adentro; los de las exteriores, sobre el banco y hacia afuera. Así cada uno queda junto a su pin.
+   */
+  function t7Text(c: ElecComponent, obj: THREE.Object3D): void {
+    obj.updateMatrixWorld(true);
+    const center = obj.localToWorld(new THREE.Vector3());
+    const face = obj.localToWorld(new THREE.Vector3(0, 0, 0)).y + 0.3;
+    const rows: [readonly string[], number, boolean][] = [
+      [T7S3_SILK.leftOuter, -T7S3.outer / 2, false],
+      [T7S3_SILK.leftInner, -T7S3.inner / 2, true],
+      [T7S3_SILK.rightInner, T7S3.inner / 2, true],
+      [T7S3_SILK.rightOuter, T7S3.outer / 2, false],
+    ];
+    for (const [labels, z, inner] of rows)
+      labels.forEach((label, k) => {
+        const at = obj.localToWorld(new THREE.Vector3(T7S3.x0 - k * PITCH, 0, z));
+        const used = z === T7S3.inner / 2 && usedPins.has(`${c.id}.${T7S3_ROW[k]}`);
+        // hacia dónde se aleja del pin: al centro de la placa o hacia afuera
+        const dir = (Math.sign(at.z - center.z) || 1) * (inner ? -1 : 1);
+        const color = inner ? (used ? '#ffffff' : '#8fa1a9') : '#8a9aa1';
+        const t = flatText(label, used ? 1.9 : 1.6, { color, bold: used, turn: Math.PI / 2, align: dir > 0 ? 'right' : 'left' });
+        t.position.set(at.x, inner ? face : 0.3, at.z + dir * (inner ? 1.9 : 3.1));
+        t.userData.owner = c.id;
+        pinText.add(t);
+      });
   }
 
   // --- cables --------------------------------------------------------------------------------------------------------
@@ -463,10 +501,11 @@ export function createBench(): Bench {
   }
 
   function placeEsp(): void {
-    const n = nodes.get('esp32')!;
-    // suelto: patas arriba, apoyado en el blindaje del módulo. Derecho: sobre sus patas
-    n.obj.rotation.set(flipped ? Math.PI : 0, 0, 0);
-    n.obj.position.y = flipped ? 5 : 8.5;
+    const n = nodes.get(wr.board)!;
+    // suelto: patas arriba, apoyado en el blindaje del módulo. Derecho: sobre sus patas. La T7-S3 solo va suelta
+    const up = flipped || n.c.kind === 't7s3';
+    n.obj.rotation.set(up ? Math.PI : 0, 0, 0);
+    n.obj.position.y = up ? 5 : 8.5;
   }
   placeEsp();
   root.updateMatrixWorld(true);
@@ -544,8 +583,8 @@ export function createBench(): Bench {
     }
     const w0 = sel?.kind === 'wire' ? wires.get(sel.id) : null;
     if (w0?.group.visible) {
-      add(refText(w0.w.from), w0.ends[0].clone().add(new THREE.Vector3(0, 4, 0)), 'end');
-      add(refText(w0.w.to), w0.ends[1].clone().add(new THREE.Vector3(0, 4, 0)), 'end');
+      add(refText(w0.w.from, wr), w0.ends[0].clone().add(new THREE.Vector3(0, 4, 0)), 'end');
+      add(refText(w0.w.to, wr), w0.ends[1].clone().add(new THREE.Vector3(0, 4, 0)), 'end');
     }
   }
   const v = new THREE.Vector3();
@@ -641,7 +680,7 @@ export function createBench(): Bench {
         tip.style.transform = `translate(${e.clientX - r.left + 14}px, ${e.clientY - r.top + 14}px)`;
         if (p.kind === 'wire') {
           const x = wires.get(p.id)!.w;
-          tip.textContent = `${refText(x.from)} → ${refText(x.to)} · ${CABLE[x.cable].label.toLowerCase()}, ${COLOR_LABEL[x.color]}`;
+          tip.textContent = `${refText(x.from, wr)} → ${refText(x.to, wr)} · ${CABLE[x.cable].label.toLowerCase()}, ${COLOR_LABEL[x.color]}`;
         } else tip.textContent = nodes.get(p.id)!.c.name;
         tip.style.display = 'block';
       } else tip.style.display = 'none';

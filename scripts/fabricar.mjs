@@ -5,9 +5,15 @@
 // armado, y un ZIP con todo. Escribe en public/fabricacion/tambores/ (lo sirve Vite y va al sitio) y copia el README a
 // docs/FABRICACION-TAMBORES.md.
 //
-//   node scripts/fabricar.mjs [--mdf=5.5] [--acrilico=3] [--lente=64] [--faltan=una-de-cada | --faltan=I01:1,I08:3]
+//   node scripts/fabricar.mjs [--mdf=5.5] [--acrilico=3] [--lente=72] [--faltan=una-de-cada | --faltan=I01:1,I08:3]
+//   node scripts/fabricar.mjs --base=acrilico [--espesor=6] [--acrilico=3]
 //
-// --mdf y --acrilico: espesores reales medidos con vernier (mm); --lente: diámetro del barril de la lente (mm).
+// --base=acrilico (ADR-0020): piso, cubierta y torres de acrílico transparente de --espesor mm, con las paredes, la tapa
+// trasera y las impresas que ya se hicieron para el MDF. Escribe solo lo que hay que cortar (y las calzas impresas) en
+// public/fabricacion/tambores-acrilico/ y docs/FABRICACION-TAMBORES-ACRILICO.md; el paquete del MDF no se toca.
+//
+// --mdf y --acrilico: espesores reales medidos con vernier (mm); --lente: diámetro medido del cuerpo fijo de la lente, donde
+// apoya en la cuna I13 (mm; 72 supuestos para la Yongnuo YN50mm F1.8N).
 // Cada STL trae ya todas las copias de su pieza acomodadas en la cama. --faltan arma además impresion-3d/reposicion/ y
 // mesa-tambores-reposicion.zip con solo las copias que faltan («una-de-cada»: lo que falta si llegó una de cada pieza).
 import { mkdir, rm, writeFile } from 'node:fs/promises';
@@ -21,6 +27,9 @@ const opt = new Map(process.argv.slice(2).map((a) => a.replace(/^--/, '').split(
 const mdfMm = opt.has('mdf') ? Number(opt.get('mdf')) : undefined;
 const acrylicMm = opt.has('acrilico') ? Number(opt.get('acrilico')) : undefined;
 const lensDiameterMm = opt.has('lente') ? Number(opt.get('lente')) : undefined;
+const acrylicBase = opt.get('base') === 'acrilico';
+if (opt.has('base') && !acrylicBase && opt.get('base') !== 'mdf') throw new Error(`--base: «${opt.get('base')}» no es mdf ni acrilico`);
+const sheetMm = opt.has('espesor') ? Number(opt.get('espesor')) : undefined;
 
 const mf = await Module();
 mf.setup();
@@ -32,19 +41,36 @@ try {
   const { buildReelsStructure, SHEET_MATERIALS } = await load('/src/mech/structure.ts');
   const { reelsPrintedParts, printPlate, stlName } = await load('/src/fabricate/printed.ts');
   const { laserQuantities, printQuantities } = await load('/src/fabricate/quantities.ts');
-  const { FAB_DIR, LASER_PREFIX, ZIP_NAME, fabricationReadme } = await load('/src/fabricate/shops.ts');
+  const { FAB_DIR, FAB_DIR_ACRYLIC, LASER_PREFIX, ZIP_NAME, ACRYLIC_OPTIONAL, fabricationReadme, acrylicBaseReadme, acrylicBasePrefix, acrylicFabDir, acrylicZipName } = await load('/src/fabricate/shops.ts');
+  const { shaftCuts, sheetLabel } = await load('/src/mech/structure.ts');
   const { laserSvg, laserDxf, checkPrint, stlBinary, pointInPolygon, bbox } = await load('@aminoacid/omega/fabricate');
   const { buildPdf } = await load('/src/export/pdf.ts');
   const { zipStore } = await load('/src/export/zip.ts');
 
   const p = reelsDemoProject();
   const d = deriveProject(p);
-  const st = buildReelsStructure(p, d, { mdfMm, acrylicMm });
+  const st = acrylicBase ? buildReelsStructure(p, d, { base: 'acrilico', mdfMm: sheetMm, acrylicMm }) : buildReelsStructure(p, d, { mdfMm, acrylicMm });
   if (st.problems.length) throw new Error(`la estructura tiene problemas:\n${st.problems.join('\n')}`);
-  const parts = reelsPrintedParts(p, d, { lensDiameterMm }, st.asm);
-  const laser = laserQuantities(st);
+  const { reelsAssemblyProblems } = await load('/src/mech/assembly.ts');
+  const asmProblems = reelsAssemblyProblems(st.asm, d);
+  if (asmProblems.length) throw new Error(`el ensamble tiene problemas:\n${asmProblems.join('\n')}`);
+  // con la base de acrílico solo se imprimen las calzas: lo demás ya está impreso
+  const allParts = reelsPrintedParts(p, d, { lensDiameterMm }, st.asm);
+  const parts = acrylicBase ? allParts.filter((q) => ['I17', 'I18', 'I19'].includes(q.id)) : allParts;
+  // con la base de acrílico solo se corta ese material, y lo opcional va en su propio archivo
+  const optionalIds = new Set(ACRYLIC_OPTIONAL);
+  const only = (pred) => ({ ...st, parts: st.parts.filter(pred) });
+  const laser = acrylicBase
+    ? [
+        { ...laserQuantities(only((q) => q.material === 'acrilico-base' && !optionalIds.has(q.id)))[0], prefix: acrylicBasePrefix(st.mdfMm), label: sheetLabel('acrilico-base', st.mdfMm).label },
+        { ...laserQuantities(only((q) => q.material === 'acrilico-base' && optionalIds.has(q.id)))[0], prefix: `${acrylicBasePrefix(st.mdfMm)}-opcionales`, label: sheetLabel('acrilico-base', st.mdfMm).label, optional: true },
+      ]
+    : laserQuantities(st).map((e) => ({ ...e, prefix: LASER_PREFIX[e.material] }));
   const pe = printQuantities(parts);
-  const out = path.join(root, 'public', FAB_DIR);
+  // cada espesor de acrílico en su carpeta: el de 5 mm en tambores-acrilico/, los demás al lado (no se reemplazan)
+  const fabDir = acrylicBase ? acrylicFabDir(st.mdfMm) : FAB_DIR;
+  const zipAcr = acrylicZipName(st.mdfMm);
+  const out = path.join(root, 'public', fabDir);
   await rm(out, { recursive: true, force: true });
   await mkdir(path.join(out, 'laser'), { recursive: true });
   await mkdir(path.join(out, 'impresion-3d'), { recursive: true });
@@ -88,8 +114,8 @@ try {
           }
         if (spot) texts.push({ text: pl.label, x: spot.x, y: spot.y - h / 2, heightMm: h, anchor: 'middle', layer: 'engrave' });
       }
-      const sheet = { name: `${SHEET_MATERIALS[e.material].label} · hoja ${ns.index} de ${e.nest.sheets.length}`, widthMm: ns.sheet.widthMm, heightMm: ns.sheet.heightMm, paths, texts, material: SHEET_MATERIALS[e.material].label, thicknessMm: e.material === 'mdf' ? st.mdfMm : e.material === 'acrilico-3' ? st.asm.base.acrT : 3 };
-      const base = `laser/${LASER_PREFIX[e.material]}-hoja-${ns.index}`;
+      const sheet = { name: `${e.label}${e.optional ? ' (opcionales)' : ''} · hoja ${ns.index} de ${e.nest.sheets.length}`, widthMm: ns.sheet.widthMm, heightMm: ns.sheet.heightMm, paths, texts, material: e.label, thicknessMm: e.material === 'mdf' || e.material === 'acrilico-base' ? st.mdfMm : e.material === 'acrilico-3' ? st.asm.base.acrT : 3 };
+      const base = `laser/${e.prefix}-hoja-${ns.index}`;
       await put(`${base}.svg`, laserSvg(sheet, { convention: 'generic' }));
       await put(`${base}.dxf`, laserDxf(sheet));
       laserFiles.push(`${base}.svg`, `${base}.dxf`);
@@ -108,8 +134,8 @@ try {
       ops.push({ op: 'text', xMm: 6, yMm: 8, text: `Praxiboscopic · mesa de dos tambores · ${sheet.name} · escala 1:1, mm`, sizePt: 9, color: [0.4, 0.4, 0.4] });
       pdfPages.push({ widthMm: ns.sheet.widthMm, heightMm: H, ops });
     }
-    const pdfName = `laser/${LASER_PREFIX[e.material]}.pdf`;
-    await put(pdfName, buildPdf({ title: `Praxiboscopic · ${SHEET_MATERIALS[e.material].label}`, pages: pdfPages, images: [] }));
+    const pdfName = `laser/${e.prefix}.pdf`;
+    await put(pdfName, buildPdf({ title: `Praxiboscopic · ${e.label}${e.optional ? ' (opcionales)' : ''}`, pages: pdfPages, images: [] }));
     laserFiles.push(pdfName);
   }
 
@@ -140,12 +166,14 @@ try {
     const rel = `impresion-3d/${part.file}`;
     await put(rel, plateStl(part, part.qty));
     stlFiles.push(rel);
-    const notes = r.warnings.filter((w) => !/pared mínima/.test(w) || !/broche|I08|I09|I10/.test(part.id + part.role));
+    // la pared mínima de los broches y el espesor de las calzas son a propósito
+    const notes = r.warnings.filter((w) => !/pared mínima/.test(w) || !/broche|I08|I09|I10|I17|I18|I19/.test(part.id + part.role));
     checks.push(`${part.id} ${part.name}: estanca, ${Math.abs(r.stats.volumeCm3).toFixed(1)} cm³, ${r.grams.estimated} g y ${Math.round(r.timeMin.estimated)} min cada una en una Bambu A1${part.qty > 1 ? `; el archivo trae las ${part.qty}` : ''}${notes.length ? ` · ${notes.join(' · ')}` : ''}`);
   }
 
   // --- reposición: solo las copias que faltan ----------------------------------------------------------------------
   let reposicion = null;
+  if (opt.has('faltan') && acrylicBase) throw new Error('--faltan es para el paquete del MDF');
   if (opt.has('faltan')) {
     const spec = opt.get('faltan');
     const want = spec === 'una-de-cada' ? parts.filter((q) => q.qty > 1).map((q) => [q.id, q.qty - 1]) : spec.split(',').map((s) => s.split(':')).map(([id, n]) => [id.trim().toUpperCase(), Number(n ?? 1)]);
@@ -181,6 +209,33 @@ try {
 
   // --- README, docs y ZIP -------------------------------------------------------------------------------------------
   const date = new Date().toLocaleDateString('es-MX');
+  if (acrylicBase) {
+    // la varilla: lo que cambia con la cubierta más gruesa y si sirven los tramos ya cortados para el MDF
+    const mdf = buildReelsStructure(p, d, { acrylicMm });
+    const before = new Map(shaftCuts(mdf.asm).map((c) => [c.id, c.mm]));
+    const n1 = (x) => String(Math.round(x * 10) / 10).replace('.', ',');
+    const same = (dmm) => Math.abs(dmm) < 0.05;
+    const why = {
+      reel: (dmm) => (same(dmm) ? 'Sirve igual' : 1 + dmm <= 0.2 ? 'No sirve: tocaría el eje del motor dentro del cople; se corta de nuevo' : dmm > 0 ? `Sirve: queda ${n1(1 + dmm)} mm arriba del eje del motor dentro del cople, en lugar de 1` : `Sirve. Si aún no está pegado, lo que sobra (${n1(-dmm)} mm) va arriba de la brida; si ya lo está, queda ${n1(1 + dmm)} mm arriba del eje del motor dentro del cople, en lugar de 1`),
+      guide: (dmm) => (same(dmm) ? 'Sirve igual' : dmm > 0 ? `Sirve: su punta de abajo queda ${n1(dmm)} mm adentro de la cubierta; entra ${n1(st.asm.base.deckT - dmm)} mm con epóxico` : `Sirve: lo que sobra (${n1(-dmm)} mm) queda abajo, dentro de la caja`),
+      dancer: (dmm) => (same(dmm) ? 'Sirve igual' : `Hay que cortarlo de ${n1(before.get('dancer') + dmm)} mm: no admite sobrante`),
+      pivot: (dmm) => (same(dmm) ? 'Sirve igual' : dmm > 0 ? `Sirve: arriba queda ${n1(dmm)} mm abajo de la cara del brazo, y el cubo lo abraza ${n1(st.asm.pivotStack.armY[1] - st.asm.pivotStack.armY[0] - dmm)} mm con epóxico` : `Sirve: lo que sobra (${n1(-dmm)} mm) asoma arriba del brazo`),
+    };
+    const cuts = shaftCuts(st.asm).map((c) => ({ name: `${c.qty} × ${c.name}`, mdfMm: before.get(c.id), mm: c.mm, note: why[c.id](c.mm - before.get(c.id)) }));
+    const [main, optional] = laser;
+    const readme = acrylicBaseReadme({ st, mdf, main, optional, shims: parts, cuts, files: { laser: laserFiles, stl: stlFiles, zip: zipAcr }, date, checks });
+    await put('README.md', readme);
+    const docName = fabDir === FAB_DIR_ACRYLIC ? 'FABRICACION-TAMBORES-ACRILICO.md' : `FABRICACION-TAMBORES-ACRILICO-${Math.round(st.mdfMm * 10) / 10}MM.md`;
+    await writeFile(path.join(root, 'docs', docName), readme);
+    const zip = zipStore([...files].map(([name, data]) => ({ name: `${zipAcr.replace(/-taller\.zip$/, '')}/${name}`, data })));
+    await writeFile(path.join(out, zipAcr), zip);
+    await writeFile(path.join(out, 'manifest.json'), JSON.stringify({ date, base: 'acrilico', sheetMm: st.mdfMm, laser: laserFiles, stl: stlFiles, zip: zipAcr, zipBytes: zip.length }, null, 2));
+    console.log(`→ public/${fabDir}: ${laserFiles.length} archivos de corte, ${stlFiles.length} STL, ${zipAcr} (${(zip.length / 1e6).toFixed(2)} MB) · docs/${docName}`);
+    for (const e of laser) console.log(`  ${e.label}${e.optional ? ' (opcionales)' : ''}: ${e.pieces} piezas, ${e.cutM.toFixed(1)} m, ${e.sheets} hoja(s)`);
+    console.log(`  impresas nuevas: ${parts.map((q) => `${q.id} ×${q.qty} de ${q.bboxMm[2]} mm`).join(', ')}`);
+    console.log(`  varilla: ${cuts.map((c) => `${c.name} ${c.mdfMm} → ${c.mm}`).join(' · ')}`);
+    process.exitCode = 0;
+  } else {
   const readme = fabricationReadme({ st, laser, parts, pe, files: { laser: laserFiles, stl: stlFiles, zip: ZIP_NAME }, date, checks });
   await put('README.md', readme);
   await writeFile(path.join(root, 'docs', 'FABRICACION-TAMBORES.md'), readme);
@@ -193,6 +248,7 @@ try {
   console.log(`  impresión: ${pe.pieces} piezas en ${stlFiles.length} archivos (cada uno con todas sus copias), ${Math.round(pe.grams)} g, ${pe.hours.toFixed(1)} h`);
   if (reposicion) console.log(`  reposición: ${reposicion.pieces} piezas en ${reposicion.files.length - 1} archivos → ${reposicion.zip}`);
   console.log('  (los costos estimados están en private/costos: node private/costos/reporte.mjs)');
+  }
 } finally {
   await server.close();
 }

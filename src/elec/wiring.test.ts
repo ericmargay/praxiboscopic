@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { deriveProject } from '../core/project';
 import { reelsDemoProject } from '../core/video';
 import { buildBom } from '../fabricate/bom';
-import { COMPONENTS, NETS, PINS, PULSES_PER_REV, STEPS, WIRES, WIRING, cableCount, checkWiring, componentsOfStep, derivedNets, holeText, parseHole, refText, resistorCount, stripOf, wiresOfStep, type Wiring } from './wiring';
+import { COMPONENTS, MOTOR_TEST, NETS, PINS, PULSES_PER_REV, STEPS, T7S3_ROW, T7S3_SILK, T7_PINS, WIRES, WIRING, cableCount, checkWiring, componentById, componentsOfStep, derivedNets, holeText, parseHole, refText, resistorCount, stripOf, wiresOfStep, type Wiring } from './wiring';
 
 describe('conexiones de la electrónica (ADR-0015)', () => {
   it('el montaje en la protoboard arma exactamente el esquema, con los rieles enteros o partidos', () => {
@@ -103,5 +103,62 @@ describe('conexiones de la electrónica (ADR-0015)', () => {
     const res = bom.parts.find((r) => r.id === 'small-resistors')!;
     expect(res.name).toContain('5 × 1 kΩ');
     expect(res.qty).toBe(8);
+  });
+});
+
+describe('prueba de motores con la T7-S3 y los 2N4401 (ADR-0018)', () => {
+  const wr = MOTOR_TEST;
+
+  it('el montaje arma su esquema, con los rieles enteros o partidos', () => {
+    expect(checkWiring(wr)).toEqual([]);
+    expect(wr.steps.map((s) => s.n)).toEqual([1, 2, 3, 4]);
+    for (const s of wr.steps) {
+      expect(wiresOfStep(s.n, wr).length, `cables del paso ${s.n}`).toBeGreaterThan(0);
+      expect(s.test.length, `pruebas del paso ${s.n}`).toBeGreaterThan(0);
+    }
+    // un transistor al revés (el colector en la tira del emisor) se nota
+    const bad: Wiring = { ...wr, wires: wr.wires.map((x) => (x.id === 'dir2-c' ? { ...x, from: 'bb:e32' } : x)) };
+    expect(checkWiring(bad).some((p) => p.includes('dm542-2.DIR-'))).toBe(true);
+  });
+
+  it('todo sale de la hilera del pin 7, sin el 3 ni TXD, y el programa usa los mismos pines', () => {
+    const board = componentById('t7s3', wr)!;
+    expect(board.pins.map((p) => p.id)).toEqual([...T7S3_ROW]);
+    expect(board.pins.map((p) => p.label)).toEqual([...T7S3_SILK.rightInner]);
+    const used = wr.wires.flatMap((x) => [x.from, x.to]).filter((e) => e.startsWith('t7s3.')).map((e) => e.slice(5)).sort();
+    expect(used).toEqual(['5V', 'GND', 'GPIO12', 'GPIO13', 'GPIO14', 'GPIO7'].sort());
+    // el 3 decide cosas al arrancar y TXD manda texto al encender: ninguno lleva señal
+    expect(Object.values(T7_PINS)).not.toContain(3);
+    expect(new Set(Object.values(T7_PINS)).size).toBe(4);
+    const ino = readFileSync(new URL('../../public/electronica/prueba-motores-t7s3/prueba-motores-t7s3.ino', import.meta.url), 'utf8');
+    const pin = (name: string) => Number(new RegExp(`const\\s+int\\s+${name}\\s*=\\s*(\\d+)\\s*;`).exec(ino)?.[1]);
+    expect({ pul1: pin('PIN_PUL1'), dir1: pin('PIN_DIR1'), pul2: pin('PIN_PUL2'), dir2: pin('PIN_DIR2') }).toEqual(T7_PINS);
+    expect(Number(/const\s+long\s+PULSOS_POR_VUELTA\s*=\s*(\d+)\s*;/.exec(ino)?.[1])).toBe(PULSES_PER_REV);
+    for (const s of wr.steps) for (const t of s.test) if (t.cmd) expect(ino, `comando ${t.cmd}`).toContain(`case '${t.cmd[0]}'`);
+  });
+
+  it('los 5 V salen del USB de la placa y su tierra no toca la de 24 V', () => {
+    const nets = derivedNets(wr, true);
+    const of = (pin: string) => nets.find((g) => g.includes(pin))!;
+    expect(of('t7s3.5V')).toEqual(expect.arrayContaining(['dm542-1.PUL+', 'dm542-1.DIR+', 'dm542-2.PUL+', 'dm542-2.DIR+']));
+    expect(of('t7s3.GND')).not.toContain('psu.-V1');
+    expect(of('psu.+V1')).not.toContain('t7s3.5V');
+    // ningún pin de la placa llega a los bornes del driver sin pasar por su transistor
+    for (const g of nets) if (g.some((p) => p.startsWith('t7s3.GPIO'))) expect(g.some((p) => p.startsWith('dm542'))).toBe(false);
+    // resistencias y transistores, en los mismos agujeros que en el montaje completo
+    for (const id of ['npn-0', 'npn-1', 'npn-2', 'npn-3', 'r1', 'r2', 'r3', 'r4']) expect(componentById(id, wr)!.mount, id).toEqual(componentById(id)!.mount);
+    expect(resistorCount(wr)).toEqual({ '1 kΩ': 4 });
+    expect(cableCount(wr).hm).toBe(6);
+    expect(refText('t7s3.GPIO12', wr)).toBe('T7-S3 · 12-1');
+  });
+
+  it('el transistor es el 2N4401 en los dos montajes, con las patas E-B-C hacia la fila a', () => {
+    for (const w0 of [WIRING, wr])
+      for (const c of w0.components.filter((x) => x.kind === 'npn')) {
+        expect(c.name).toContain('2N4401');
+        const cols = ['E', 'B', 'C'].map((p) => parseHole(c.mount![p])!.col);
+        expect(cols[1] - cols[0]).toBe(1);
+        expect(cols[2] - cols[1]).toBe(1);
+      }
   });
 });

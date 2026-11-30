@@ -2,7 +2,7 @@
 
 # Mesa de dos tambores · paquete para los talleres
 
-22/11/2026 · piso y cubierta de MDF de 5,5 mm, paredes de acrílico transparente de 3 mm · 41 piezas de corte láser y 28 impresas en 3D. Armado a mano, sin tornillos: las paredes quedan atrapadas en ranuras del piso y de la cubierta, la tapa trasera lleva dos cuñas, las tapas se abrochan y lo demás se pega donde se indica. El único tornillo es el prisionero del cople de cada motor.
+30/11/2026 · piso y cubierta de MDF de 5,5 mm, paredes de acrílico transparente de 3 mm · 41 piezas de corte láser y 28 impresas en 3D. Armado a mano, sin tornillos: las paredes quedan atrapadas en ranuras del piso y de la cubierta, la tapa trasera lleva dos cuñas, las tapas se abrochan y lo demás se pega donde se indica. El único tornillo es el prisionero del cople de cada motor.
 
 ## Qué hay aquí
 
@@ -21,8 +21,8 @@ Hola, buen día. Quiero cotizar un corte láser CO2 con material incluido, para 
 
 Detalles:
 - Archivos a escala real en milímetros: DXF R12 (abre en AutoCAD 2010/2013, CorelDRAW y LightBurn), y los mismos en SVG y PDF. Rojo = corte, azul = marcado vectorial ligero, negro = rótulo grabado (opcional).
-- Las piezas encajan a presión por dientes y ranuras, sin tornillos. Los archivos ya traen compensado un kerf de 0,2 mm en MDF y 0,15 mm en acrílico: si el de su máquina es distinto, avísenme y se los mando ajustados.
-- Antes de cortar todo, por favor midan con vernier el espesor real del MDF y del acrílico, y corten primero las piezas de prueba E10 y E11 (MDF) y A10 y A11 (acrílico). Si la ranura que entra justa no es la del centro (5,5 mm de MDF y 3 mm de acrílico), les mando los archivos con el espesor que midan; se regeneran en un minuto.
+- Las piezas encajan con la mano por dientes y ranuras, sin tornillos: las ranuras ya vienen 0,2 mm más anchas que el espesor y 1 mm más largas que su pestaña. Los archivos ya traen compensado un kerf de 0,2 mm en MDF y 0,15 mm en acrílico: si el de su máquina es distinto, avísenme y se los mando ajustados.
+- Antes de cortar todo, por favor midan con vernier el espesor real del MDF y del acrílico, y corten primero las piezas de prueba E10 y E11 (MDF) y A10 y A11 (acrílico). La ranura del centro es la de los archivos (5,7 mm para el MDF y 3,2 mm para el acrílico): la llave debe entrar con la mano, sin golpes y sin bailar. Si no, les mando los archivos con el espesor que midan; se regeneran en un minuto.
 - El acrílico con su película protectora por las dos caras: las paredes van a la vista y no deben rayarse. No hace falta pulir cantos.
 - Por favor cotícenme por separado material y minutos de corte, y el tiempo de entrega.
 
@@ -60,7 +60,7 @@ Detalles:
 - Material: PETG, no PLA: varias piezas llevan broches que se flexionan y otras van pegadas a ejes de acero. Color gris oscuro o negro; los núcleos y los rodillos pueden ir en blanco o natural.
 - Ajustes: boquilla de 0,4 mm, capa de 0,2 mm, 3 perímetros y 20 % de relleno (4 perímetros en los postes con broche).
 - Tolerancias que importan: los asientos de rodamiento miden Ø22,05 mm para un 608ZZ a presión y los barrenos de eje Ø7,9 (a presión) u Ø8,2 mm (holgado). Si su máquina saca los barrenos más chicos, díganme cuánto y los ajusto.
-- Peso estimado: unos 373 g; unas 16 h de máquina a velocidad normal.
+- Peso estimado: unos 385 g; unas 16 h de máquina a velocidad normal.
 - Por favor cotícenme el total y el tiempo de entrega; si cobran por minuto, el tiempo que les da su laminador.
 
 Gracias.
@@ -81,7 +81,7 @@ Cada pieza lleva su código grabado en la cara que no se ve con la mesa armada. 
 | E07 | Marco de la fuente | 1 | MDF 5,5 mm | 116 × 120 | 1 | La fuente se para detrás de él, contra la tapa trasera; por la ventana se ven sus bornes |
 | E08 | Tope de la fuente | 2 | MDF 5,5 mm | 30 × 26 | 1 | Dos: no dejan que la fuente se corra de lado |
 | E09 | Cuña | 4 | MDF 5,5 mm | 16 × 46 | 12 | Dos (y dos de repuesto): entran por las ventanas de los dientes de la cubierta y aprietan la tapa trasera. Se sacan jalando de la cabeza |
-| E10 | Pieza de prueba (ranuras, 608 y eje) | 1 | MDF 5,5 mm | 100 × 82 | prueba | Se corta primero. La llave E11 (MDF) va de canto en la fila de abajo y la A11 (acrílico) en la de en medio: se elige la ranura que entra justa. Con un 608 se prueba el barreno del rodamiento y con el eje el de 8 mm. Si la buena no es la del centro (5,5 y 3 mm, 22,0 y 7,9 mm), se regeneran los archivos con lo medido |
+| E10 | Pieza de prueba (ranuras, 608 y eje) | 1 | MDF 5,5 mm | 100 × 82 | prueba | Se corta primero. La llave E11 (MDF) va de canto en la fila de abajo y una pestaña de pared de acrílico (o la A11) en la de en medio. La ranura del centro es la de los archivos (5,7 y 3,2 mm): debe entrar con la mano, sin golpes, y sin bailar. Con un 608 se prueba su barreno (22 mm) y con la varilla el del eje (7,9 mm). Si la del centro aprieta o baila, se regeneran los archivos con lo medido |
 | E11 | Llave de prueba (MDF) | 1 | MDF 5,5 mm | 30 × 12 | prueba | Tira del mismo MDF: se mete de canto en las ranuras de abajo de la E10 |
 | A01 | Frente | 1 | Acrílico transparente 3 mm | 378 × 125 | 4 | Pared del lado de la lente. Transparente para que se vea la electrónica. Sus pestañas entran en ranuras cerradas del piso y de la cubierta, que la atrapan: no lleva tornillos ni pegamento. Con las otras paredes encaja con 0,1 mm de holgura (el acrílico a presión se estrella) |
 | A02 | Costado izquierdo | 1 | Acrílico transparente 3 mm | 260 × 125 | 4 | Pared del lado del tambor 1. Transparente para que se vea la electrónica. Sus pestañas entran en ranuras cerradas del piso y de la cubierta, que la atrapan: no lleva tornillos ni pegamento. Con las otras paredes encaja con 0,1 mm de holgura (el acrílico a presión se estrella) |
@@ -115,7 +115,7 @@ PETG (1.27 g/cm³), boquilla de 0,4 mm, capa de 0,2 mm, 3 perímetros y 20 % de 
 | I10 | `I10-capuchon-sensor-2-piezas.stl` | Capuchón del sensor con canal | **2** | 10 | 8 | 102 × 34 × 12 | Boca abajo (techo sobre la cama): sin soportes ni puentes |
 | I11 | `I11-cabeza-led-1-pieza.stl` | Cabeza del LED | **1** | 8 | 16 | 52 × 54 × 30 | Con la base sobre la cama. Sin soportes |
 | I12 | `I12-tubo-condensador-1-pieza.stl` | Tubo del condensador | **1** | 8 | 7 | 44 × 44 × 20 | De pie. Sin soportes (el reborde tiene conos de 45°) |
-| I13 | `I13-cuna-lente-1-pieza.stl` | Cuna de la lente | **1** | 8 | 38 | 114 × 80 × 80 | De lado (el costado de 80 mm sobre la cama): todo es extrusión salvo las cunas, que cierran a 45° |
+| I13 | `I13-cuna-lente-1-pieza.stl` | Cuna de la lente | **1** | 8 | 51 | 69 × 48 × 80 | De lado (un costado de 80 mm sobre la cama): todo es extrusión salvo la V, que cierra a 45°. Sin soportes |
 | I14 | `I14-brazo-sensor-marcas-1-pieza.stl` | Brazo del sensor de marcas | **1** | 8 | 6 | 70 × 34 × 8 | De lado (perfil en L sobre la cama). Sin soportes |
 | I15 | `I15-ancla-resorte-1-pieza.stl` | Ancla del resorte | **1** | 7 | 0 | 8 × 8 × 10 | Cabeza abajo. Sin soportes |
 | I16 | `I16-espiga-4-piezas.stl` | Espiga Ø5,8 × 18 | **4** | 8 | 1 | 6 × 6 × 18 | De pie. Varias a la vez |
@@ -134,7 +134,7 @@ Revisión de los STL (OMEGA `checkPrint`):
 - I10 Capuchón del sensor con canal: estanca, 8.1 cm³, 10.3 g y 17 min cada una en una Bambu A1; el archivo trae las 2 · voladizos de más de 45°: 0.1 cm² (0.1 % de la superficie): soportes u otra orientación
 - I11 Cabeza del LED: estanca, 22.4 cm³, 21.3 g y 35 min cada una en una Bambu A1 · voladizos de más de 45°: 0 cm² (0 % de la superficie): soportes u otra orientación
 - I12 Tubo del condensador: estanca, 5.3 cm³, 6.8 g y 13 min cada una en una Bambu A1
-- I13 Cuna de la lente: estanca, 56.9 cm³, 52.8 g y 88 min cada una en una Bambu A1 · voladizos de más de 45°: 8.7 cm² (2.8 % de la superficie): soportes u otra orientación
+- I13 Cuna de la lente: estanca, 76.5 cm³, 52.8 g y 89 min cada una en una Bambu A1 · voladizos de más de 45°: 6.6 cm² (2.4 % de la superficie): soportes u otra orientación
 - I14 Brazo del sensor de marcas: estanca, 5.2 cm³, 5.1 g y 9 min cada una en una Bambu A1 · voladizos de más de 45°: 0.6 cm² (2.1 % de la superficie): soportes u otra orientación
 - I15 Ancla del resorte: estanca, 0.3 cm³, 0.3 g y 2 min cada una en una Bambu A1 · voladizos de más de 45°: 0.3 cm² (9.1 % de la superficie): soportes u otra orientación
 - I16 Espiga Ø5,8 × 18: estanca, 0.5 cm³, 0.6 g y 4 min cada una en una Bambu A1; el archivo trae las 4
@@ -204,14 +204,14 @@ Los mismos pasos que muestra *Mechanical Simulation → Ensamble sin tornillos* 
 **8. Ventana, LED, sensor de marcas y lente**
    - Pegar con cianoacrilato las dos guías N02 a la placa N01 y encajarla en su ranura.
    - Cabeza del LED (I11) con el disipador, el LED y el tubo del condensador (I12), pegada a la cubierta con dos espigas I16; brazo del sensor de marcas (I14) con el F249 amarrado con un cincho.
-   - Cuna de la lente (I13) con sus dos espigas I16 pegadas, en sus dos ranuras del frente: se corre ±3 mm para enfocar. El barril se sujeta con una liga o un cincho de velcro.
+   - Cuna de la lente (I13) con sus dos espigas I16 pegadas: las espigas entran en las dos ranuras del frente y se jalan al tope de adelante; el talón de la cuna queda contra la pared de acrílico. La lente descansa en la V por su cuerpo fijo (donde dice YONGNUO), no por el anillo de enfoque, y se sujeta con un cincho por las dos muescas. Se enfoca con el anillo de la lente, en MF.
    - Entran: N01, N02 ×2, I11, I12, I13, I14, I16 ×4, led-10w, led-heatsink, condenser, sensor-f249, lens-50mm, ca-glue, epoxy, cable-ties
    - Cianoacrilato: Las dos guías N02 sobre la placa N01
    - Epóxico: Dos espigas I16 entre la cabeza del LED (I11) y la cubierta
-   - Epóxico: Dos espigas I16 en la ceja de la cuna de la lente (I13), pegadas solo a la cuna: corren en las ranuras de la cubierta para enfocar
+   - Epóxico: Dos espigas I16 en la ceja de la cuna de la lente (I13), pegadas solo a la cuna: en la cubierta entran sueltas, al tope de adelante de sus ranuras
    - Silicón transparente: Una gota en la orilla de cada lente del condensador, dentro del tubo I12 (no está en la lista de compras: sirve cualquier silicón)
    - Cincho: Amarra el F249 debajo de su brazo I14, por sus dos barrenos
-   - Liga o cincho de velcro: Por las dos ranuras de la cuna I13, sobre el barril de la lente (no está en la lista de compras)
+   - Cincho de nylon o de velcro: Por las dos muescas de la cuna I13, sobre el cuerpo fijo de la lente: apretado sin deformar el barril
 
 **9. Postes**
    - Pegar con epóxico las espigas de los cuatro postes (I08) y los dos postes huecos (I09) en la cubierta.

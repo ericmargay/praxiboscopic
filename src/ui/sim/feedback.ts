@@ -138,7 +138,7 @@ export function createFeedback(onChange: () => void): FeedbackUi {
         })
         .catch(() => box.replaceChildren(el('p', { class: 'hint warn', text: 'No se pudieron leer las respuestas: ábrelo en GitHub.' })));
     });
-    const meta = [f.author, when(f.createdAt), f.step ? (f.view === 'electronica' ? `conexiones, paso ${f.step}` : `paso ${f.step}`) : '', !f.open && f.closedAt ? `resuelto el ${when(f.closedAt)}` : ''].filter(Boolean).join(' · ');
+    const meta = [f.author, when(f.createdAt), f.step ? (f.view === 'electronica' ? `conexiones, paso ${f.step}` : f.view === 'motores' ? `prueba de motores, paso ${f.step}` : `paso ${f.step}`) : '', !f.open && f.closedAt ? `resuelto el ${when(f.closedAt)}` : ''].filter(Boolean).join(' · ');
     const where = piece ? (piece.go ? el('button', { class: 'fb-go', type: 'button', text: `${piece.label} →`, title: 'Seleccionar la pieza en el visor' }) : el('span', { class: 'fb-where', text: piece.label })) : null;
     if (where && piece?.go) (where as HTMLButtonElement).onclick = piece.go;
     return el(

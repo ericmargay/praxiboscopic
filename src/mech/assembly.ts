@@ -134,7 +134,20 @@ export interface ReelsAssembly {
    * `deckT` = dos capas de `layerT`; `mdfT` es el espesor del MDF y `wallT` el del acrílico de las paredes. Piso y
    * cubierta sobresalen `inset` de las paredes al frente y a los lados; `inner` son las caras de adentro de las paredes
    */
-  base: Assembly['base'] & { layerT: number; mdfT: number; acrT: number; inset: number; inner: { x0: number; x1: number; z0: number; z1: number } };
+  base: Assembly['base'] & { layerT: number; mdfT: number; acrT: number; inset: number; inner: { x0: number; x1: number; z0: number; z1: number }; material: BaseMaterial };
+  /**
+   * capa de cubierta para la que se imprimieron las piezas (postes, copa del pivote, brazo, núcleos): con la base de
+   * acrílico (ADR-0020) siguen siendo las del MDF de 5,5 mm
+   */
+  print: { layerT: number; deckT: number };
+  /**
+   * calzas impresas (mm; 0 = no lleva). Con la cubierta más gruesa que aquella para la que se imprimieron las piezas,
+   * regresan a su altura el cubo de cada tambor (`reel`) y el brazo tensor (`arm`), sobre la pista interior de su 608.
+   * Con la cubierta más delgada, un separador (`cup`) baja la copa del pivote y con ella el brazo
+   */
+  shims: { reel: number; arm: number; cup: number };
+  /** con la cubierta más delgada, lo que los tambores quedan más arriba que con el MDF: nada los baja (mm) */
+  reelLift: number;
   /** tambor 1 (−x) y tambor 2 (+x) */
   reels: Vec2[];
   coreR: number;
@@ -191,35 +204,87 @@ export interface ReelsAssembly {
 
 /** espesor del MDF que se consigue en México (Trupan, Arauco): el «de 6» mide 5,5 mm */
 export const MDF_MM = 5.5;
+/** alto de adentro de la caja con el MDF de 5,5 mm: el de las paredes de acrílico que ya están cortadas (125 − 3 × 5,5) */
+export const MDF_INNER_H_MM = 125 - 3 * MDF_MM;
+/** acrílico transparente de piso, cubierta y torres en la versión sin MDF (ADR-0020): Eric eligió 5 mm */
+export const ACRYLIC_BASE_MM = 5;
+
+export type BaseMaterial = 'mdf' | 'acrilico';
+
+/** cómo se construye la mesa: material y espesores reales (los que se miden con vernier antes de cortar) */
+export interface ReelsBuildOptions {
+  /** de qué son piso, cubierta y torres; sin él, lo que diga el proyecto (MDF si no dice nada) */
+  base?: BaseMaterial;
+  /** espesor real de piso, cubierta y torres (mm): MDF de 5,5 o acrílico de 6 si no se dice */
+  mdfMm?: number;
+  /** espesor real del acrílico transparente de 3 mm (paredes, tapas y bridas) */
+  acrylicMm?: number;
+  /** alto de adentro (mm): con acrílico, el de las paredes ya cortadas para el MDF */
+  innerHMm?: number;
+  /** capa de cubierta para la que se imprimieron las piezas (mm) */
+  printLayerMm?: number;
+}
+
+/** las opciones de construcción ya resueltas: lo que se pide, o lo que dice el proyecto, o lo de siempre */
+export function reelsBuildOptions(p: Project, opts: ReelsBuildOptions = {}): Required<ReelsBuildOptions> {
+  const base = opts.base ?? p.reels?.build?.base ?? 'mdf';
+  const acrylicBase = base === 'acrilico';
+  const mdfMm = opts.mdfMm ?? (acrylicBase ? (p.reels?.build?.sheetMm ?? ACRYLIC_BASE_MM) : MDF_MM);
+  return {
+    base,
+    mdfMm,
+    acrylicMm: opts.acrylicMm ?? ACRYLIC_MM,
+    // con MDF todo sale del mismo espesor (125 mm de alto); con acrílico se conservan las paredes y las impresas del MDF
+    innerHMm: opts.innerHMm ?? (acrylicBase ? MDF_INNER_H_MM : 125 - 3 * mdfMm),
+    printLayerMm: opts.printLayerMm ?? (acrylicBase ? MDF_MM : mdfMm),
+  };
+}
 /** acrílico transparente de las paredes, las tapas y las bridas */
 export const ACRYLIC_MM = 3;
 /** lo que piso y cubierta sobresalen de las paredes de acrílico (frente y costados): el MDF fuera de cada ranura */
 export const WALL_INSET_MM = 8;
+/**
+ * Yongnuo YN50mm F1.8N, la lente de Eric: Ø74 × 60 mm y 203 g según las tiendas. El perfil sale de fotos, sin medir:
+ * `seatMm` es el diámetro supuesto del cuerpo fijo (donde dice YONGNUO), que es donde apoya en la cuna I13, y `seatZ`,
+ * el tramo de ese cuerpo contado desde la cara de la montura. El anillo de enfoque, al frente, es lo más ancho
+ */
+export const LENS_YN50 = { maxMm: 74, lengthMm: 60, seatMm: 72, seatZ: [9, 25] } as const;
 /**
  * fuente Mean Well LRS-150F-24 (ficha de UNIT, 13-nov-2026): largo × ancho × alto acostada. En la mesa de dos tambores va
  * de pie: el ancho queda de alto y el alto, de fondo. Sustituye a la UE-120-24 de 199 × 98 × 42, que se agotó
  */
 export const PSU_MM = { l: 159, w: 97, h: 30 } as const;
 
-export function buildReelsAssembly(p: Project, d: Derived, opts: { mdfMm?: number; acrylicMm?: number } = {}): ReelsAssembly {
+export function buildReelsAssembly(p: Project, d: Derived, opts: ReelsBuildOptions = {}): ReelsAssembly {
+  const bo = reelsBuildOptions(p, opts);
   const r = d.reels!;
   const g = r.design.geometry;
   const filmBottom = FILM_LIFT;
   const filmTop = FILM_LIFT + p.film.stripWidthMm;
-  const acrT = opts.acrylicMm ?? ACRYLIC_MM;
+  const acrT = bo.acrylicMm;
   const flangeT = acrT;
   // bridas a 1 mm de los bordes de la película: el tambor la guía sin dejarla subir
   const flangeLowY = filmBottom - 1;
   const flangeHighY = filmTop + 1;
   const reels = [g.reel1, g.reel2];
-  // dientes y ranuras se dibujan con el espesor real del MDF (se mide con vernier antes de cortar)
-  const mdfT = opts.mdfMm ?? MDF_MM;
+  // dientes y ranuras se dibujan con el espesor real del MDF o del acrílico de la base (se mide con vernier antes de cortar)
+  const mdfT = bo.mdfMm;
   const layerT = mdfT;
   const deckT = 2 * layerT;
   const wallT = acrT;
   const inset = WALL_INSET_MM;
   const floorT = mdfT;
-  const innerH = 125 - deckT - floorT;
+  const innerH = bo.innerHMm;
+  // las piezas impresas se hicieron para esta capa: si la cubierta es más gruesa, unas calzas las regresan a su altura
+  const printLayerT = bo.printLayerMm;
+  const printDeckT = 2 * printLayerT;
+  // menos de 0,3 mm no se imprime: se queda sin calza
+  const shimOf = (x: number) => (x >= 0.3 ? Math.round(x * 10) / 10 : 0);
+  const shims = { reel: shimOf(layerT - printLayerT), arm: shimOf(deckT - printDeckT), cup: shimOf(printDeckT - deckT) };
+  // la copa del pivote cuelga de la cara de abajo de la cubierta (con el separador, si lo lleva): sube o baja con ella
+  const cupTop = -deckT - shims.cup;
+  const dDeck = -cupTop - printDeckT;
+  const reelLift = Math.max(0, 7 - layerT + shims.reel - (7 - printLayerT));
   const margin = 12;
   // a la derecha manda el pivote: su 608 (Ø22) necesita 3 mm de MDF antes de la ranura de la pared, y su copa cabe
   // adentro. Al frente, la cara de adentro de la pared queda donde estaba (19,5 mm delante de la película)
@@ -228,9 +293,10 @@ export function buildReelsAssembly(p: Project, d: Derived, opts: { mdfMm?: numbe
   const z0 = Math.min(...reels.map((q) => q.y)) - g.flangeR - margin;
   const floorTop = -deckT - innerH;
   const inner = { x0: -x1 + inset + wallT, x1: x1 - inset - wallT, z0: z0 + wallT, z1: z1 - inset - wallT };
-  const base = { x0: -x1, x1, z0, z1, deckT, wallT, floorT, innerH, floorTop, bottom: floorTop - floorT, layerT, mdfT, acrT, inset, inner };
-  // el 608 de la cubierta va en la capa de arriba (6 mm) y sobresale 1 mm; la de abajo le hace tope
-  const deckBearingTopY = 7 - layerT;
+  const base = { x0: -x1, x1, z0, z1, deckT, wallT, floorT, innerH, floorTop, bottom: floorTop - floorT, layerT, mdfT, acrT, inset, inner, material: bo.base };
+  // el 608 de la cubierta va en la capa de arriba y sobresale; la de abajo le hace tope. El cubo del tambor apoya en su
+  // pista interior, sobre la calza si la lleva
+  const deckBearingTopY = 7 - layerT + shims.reel;
   // el motor se para en el piso; el cople toma 13 mm del eje del motor y 11 del eje del tambor
   const faceY = floorTop + 48;
   const couplingH = 25;
@@ -294,8 +360,10 @@ export function buildReelsAssembly(p: Project, d: Derived, opts: { mdfMm?: numbe
     const t = a0 + ((a1 - a0) * k) / 24;
     pocket.push({ x: piv.x + 52 * Math.cos(t), y: piv.y + 52 * Math.sin(t) });
   }
-  const pivotStack = { armY: [-deckT + 7, 1.5] as [number, number], bossTopY: flangeLowY - flangeT, upperBearingY: [-deckT, -deckT + 7] as [number, number], lowerBearingY: [-34, -27] as [number, number], magnetFaceY: -42, cupY: [-48, -deckT] as [number, number], anchor, hook, pocket };
-  const as5600 = { x: piv.x, z: piv.y, y: -44.4 };
+  // el brazo apoya en la pista interior del 608 de arriba (sobre su calza, si la lleva) y mide lo que se imprimió
+  const armY0 = cupTop + 7 + shims.arm;
+  const pivotStack = { armY: [armY0, armY0 + printDeckT - 5.5] as [number, number], bossTopY: flangeLowY - flangeT + (armY0 - (7 - printDeckT)), upperBearingY: [cupTop, cupTop + 7] as [number, number], lowerBearingY: [-34 - dDeck, -27 - dDeck] as [number, number], magnetFaceY: -42 - dDeck, cupY: [-48 - dDeck, cupTop] as [number, number], anchor, hook, pocket };
+  const as5600 = { x: piv.x, z: piv.y, y: -44.4 - dDeck };
   const bundle = { x: 0, y: -80 };
   const ledHead = { condenserFront: 3, ledBack: 36, heatsinkFront: 36, depth: 56, width: 44 };
   const mouthY = filmTop - 5.5;
@@ -323,7 +391,7 @@ export function buildReelsAssembly(p: Project, d: Derived, opts: { mdfMm?: numbe
     rect('fuse', fuse.x, fuse.z, 30, 14, floor, floor + 14),
     rect('copa-pivote', piv.x, piv.y, 28, 28, pivotStack.cupY[0], pivotStack.cupY[1]),
   ];
-  return { R: g.guideR, rollerBodyH: p.film.stripWidthMm + 10, filmBottom, filmTop, filmMid: (filmBottom + filmTop) / 2, base, reels, coreR: g.coreR, flangeR: g.flangeR, flangeT, flangeLowY, flangeHighY, deckBearingTopY, motor, towers, guides: [g.guide1, g.guide2], dancer: g.dancer, pivot: g.pivot, armMm: g.armMm, dancerR: g.dancerR, pivotStack, covers, postR, hollowPostR, sensorFaceY, psu, psuFrame, psuStops, dm542, bucks, fuse, breadboard, expansion, res10, as5600, bundle, ledHead, sensor, gate, ledPegs, f249Peg, lensPegs, volumes };
+  return { R: g.guideR, rollerBodyH: p.film.stripWidthMm + 10, filmBottom, filmTop, filmMid: (filmBottom + filmTop) / 2, base, reels, coreR: g.coreR, flangeR: g.flangeR, flangeT, flangeLowY, flangeHighY, deckBearingTopY, print: { layerT: printLayerT, deckT: printDeckT }, shims, reelLift, motor, towers, guides: [g.guide1, g.guide2], dancer: g.dancer, pivot: g.pivot, armMm: g.armMm, dancerR: g.dancerR, pivotStack, covers, postR, hollowPostR, sensorFaceY, psu, psuFrame, psuStops, dm542, bucks, fuse, breadboard, expansion, res10, as5600, bundle, ledHead, sensor, gate, ledPegs, f249Peg, lensPegs, volumes };
 }
 
 /** choques en la mesa de dos tambores (vacío = todo cabe) */
@@ -340,6 +408,9 @@ export function reelsAssemblyProblems(a: ReelsAssembly, d: Derived): string[] {
   for (const r of v) if (r.x0 < inner.x0 || r.x1 > inner.x1 || r.z0 < inner.z0 || r.z1 > inner.z1) out.push(`${r.id} se sale de la base`);
   if (a.motor.couplingY + a.motor.couplingH / 2 > a.motor.bearingPlateY[0]) out.push('el cople toca la placa del segundo rodamiento');
   if (a.motor.bearingPlateY[1] > -a.base.deckT - 5) out.push('la placa del segundo rodamiento queda pegada a la cubierta');
+  // las impresas se hicieron para una capa de cubierta: con una más delgada los tambores suben, y sus bridas solo tienen
+  // 1 mm de margen sobre la película
+  if (a.reelLift > a.filmBottom - a.flangeLowY - 0.5 + 1e-6) out.push(`la cubierta (${a.base.layerT} mm por capa) es demasiado delgada para las piezas impresas (${a.print.layerT} mm): los tambores quedarían ${a.reelLift} mm altos y su brida de abajo rozaría la película`);
   // las bridas, las guías y el brazo tensor caben en la cubierta
   for (const q of a.reels) if (q.x - a.flangeR < a.base.x0 || q.x + a.flangeR > a.base.x1 || q.y - a.flangeR < a.base.z0) out.push('un tambor se sale de la cubierta');
   // los postes de las tapas no tocan bridas, guías, brazo tensor ni película

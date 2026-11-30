@@ -18,5 +18,9 @@
 | [0014](0014-comentarios-del-visor-como-issues.md) | Los comentarios sobre las piezas del visor son issues de GitHub | pedida por Eric el 22-nov-2026 |
 | [0015](0015-visor-de-conexiones-de-la-electronica.md) | La electrónica se cablea y se prueba en banco, con un visor de conexiones | pedida por Eric el 22-nov-2026 |
 | [0016](0016-bitacora-en-el-repositorio.md) | La bitácora es un archivo del repositorio que se reescribe con cada push | pedida por Eric el 22-nov-2026 |
+| [0017](0017-cuna-de-la-lente-en-v.md) | La cuna de la lente se rehace para la Yongnuo YN50mm F1.8N: apoyo en V y talón contra la pared | pedida por Eric el 24-nov-2026 |
+| [0018](0018-transistores-2n4401-y-prueba-de-motores-con-la-t7-s3.md) | Los transistores son 2N4401 y el visor de conexiones suma la prueba de motores con la T7-S3 | pedida por Eric el 24-nov-2026 |
+| [0019](0019-pruebas-con-arduino-y-driver-danado.md) | Las pruebas de banco se hacen con un Arduino de 5 V; un DM542 salió dañado y la mesa conserva un driver por motor | pedida por Eric el 25-nov-2026 |
+| [0020](0020-base-de-acrilico-y-holguras-de-los-encajes.md) | Piso, cubierta y torres de acrílico de 5 mm, con un separador bajo la copa; holgura en todos los encajes; las manos se arrastran en el visor | pedida por Eric el 30-nov-2026 |
 
 Pendientes de firma de Eric. Formato corto: contexto, decisión, consecuencias.

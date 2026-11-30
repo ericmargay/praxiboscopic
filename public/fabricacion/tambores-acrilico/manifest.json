@@ -1,0 +1,18 @@
+{
+  "date": "30/11/2026",
+  "base": "acrilico",
+  "sheetMm": 5,
+  "laser": [
+    "laser/mesa-tambores-acrilico-transparente-5mm-hoja-1.svg",
+    "laser/mesa-tambores-acrilico-transparente-5mm-hoja-1.dxf",
+    "laser/mesa-tambores-acrilico-transparente-5mm.pdf",
+    "laser/mesa-tambores-acrilico-transparente-5mm-opcionales-hoja-1.svg",
+    "laser/mesa-tambores-acrilico-transparente-5mm-opcionales-hoja-1.dxf",
+    "laser/mesa-tambores-acrilico-transparente-5mm-opcionales.pdf"
+  ],
+  "stl": [
+    "impresion-3d/I19-separador-copa-1-pieza.stl"
+  ],
+  "zip": "mesa-tambores-acrilico-taller.zip",
+  "zipBytes": 514550
+}

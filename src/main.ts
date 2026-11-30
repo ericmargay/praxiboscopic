@@ -57,6 +57,9 @@ try {
   mountShell(ctx, sim, app);
   if (q.get('section')) ctx.store.update((p) => ({ ...p, ui: { ...p.ui, section: (q.get('section') as Project['ui']['section']) ?? p.ui.section, studioTab: q.get('tab') ?? p.ui.studioTab } }));
   if (q.get('play') === '0') ctx.store.update((p) => ({ ...p, ui: { ...p.ui, playing: false } }));
+  // dos tambores: ?base=acrilico muestra la versión con piso, cubierta y torres de acrílico (ADR-0020); ?base=mdf, la de MDF
+  const base = q.get('base');
+  if (base === 'acrilico' || base === 'mdf') ctx.store.update((p) => (p.reels ? { ...p, reels: { ...p.reels, build: base === 'acrilico' ? { base, ...(Number(q.get('espesor')) > 0 ? { sheetMm: Number(q.get('espesor')) } : {}) } : undefined } } : p));
   window.__praxi.ctx = ctx;
   window.__praxi.sim = sim;
   window.__praxi.go = (section, tab) => ctx.store.update((p) => ({ ...p, ui: { ...p.ui, section, studioTab: tab ?? p.ui.studioTab } }));

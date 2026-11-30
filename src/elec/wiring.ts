@@ -4,9 +4,28 @@
 // (componentes en agujeros y cables de punta a punta). `checkWiring` arma las redes que resultan del montaje, con las
 // tiras de la protoboard, y las compara con el esquema: si un cable está mal puesto en este archivo, la prueba lo dice.
 // Sin DOM ni three: lo usan el visor de conexiones, las pruebas y el programa de prueba (mismos pines).
+// Hay dos montajes: `WIRING`, la electrónica completa con el ESP32 DevKitC, y `MOTOR_TEST`, la prueba de los dos motores
+// con la LILYGO T7-S3 (ADR-0018). Comparten la etapa de transistores, en los mismos agujeros de la protoboard.
 
 /** pines del ESP32, los mismos del programa de prueba (`public/electronica/prueba-banco/prueba-banco.ino`) */
 export const PINS = { pul1: 25, dir1: 26, pul2: 32, dir2: 33, led: 27, mark: 34, sda: 21, scl: 22, xshut2: 4 } as const;
+
+/** pines de la LILYGO T7-S3 en la prueba de motores (`public/electronica/prueba-motores-t7s3/prueba-motores-t7s3.ino`) */
+export const T7_PINS = { pul1: 14, dir1: 13, pul2: 12, dir2: 7 } as const;
+
+/**
+ * Las cuatro hileras de la T7-S3 V1.1 como vienen impresas, de la antena al USB-C. Vista por arriba y con la antena
+ * arriba, `rightInner` es la hilera del pin 7: la de adentro del lado del botón Boot. El 3 y el 12 salen dos veces (en
+ * la hilera interior dicen «3-1» y «12-1»).
+ */
+export const T7S3_SILK = {
+  leftOuter: ['GND', 'NC', '48', '47', '46', '45', 'TMS', '21', '9', '11'],
+  leftInner: ['RST', '15', '16', '18', '17', '8', '5', '3V3', 'TCK', '10'],
+  rightInner: ['TXD', 'RXD', '14', '13', '3-1', '12-1', 'GND', '5V', 'TDO', '7'],
+  rightOuter: ['GND', '3', '12', '38', 'TDI', '4', '0', '2', '1', 'CLK'],
+} as const;
+/** ids de los pines de la hilera del 7, en el mismo orden que `T7S3_SILK.rightInner` */
+export const T7S3_ROW = ['TXD', 'RXD', 'GPIO14', 'GPIO13', 'GPIO3', 'GPIO12', 'GND', '5V', 'TDO', 'GPIO7'] as const;
 
 /** pulsos por vuelta del DM542 (1/16 de paso) */
 export const PULSES_PER_REV = 3200;
@@ -22,7 +41,7 @@ export const CABLE: Record<CableKind, { label: string; note: string }> = {
   tip: { label: 'Cable con punta de pin', note: 'El 18 AWG no entra en la protoboard: la punta que llega a ella termina en medio jumper macho-macho, soldado o torcido y con cinta. En los reguladores, el otro extremo va soldado al pad' },
   motor: { label: 'Cable del motor', note: 'Los cuatro hilos que trae el motor, directo a los bornes del driver' },
   mm: { label: 'Jumper macho-macho', note: 'Del kit de la protoboard; los que van a los bornes del DM542 son los más largos' },
-  hm: { label: 'Jumper hembra-macho', note: 'La hembra en el pin del ESP32 o del sensor y el macho en la protoboard' },
+  hm: { label: 'Jumper hembra-macho', note: 'La hembra en el pin de la placa o del sensor y el macho en la protoboard' },
   hh: { label: 'Jumper hembra-hembra', note: 'Directo de un pin del sensor a un pin del ESP32' },
 };
 
@@ -186,15 +205,27 @@ function resistor(id: string, value: keyof typeof R_BANDS, a: string, b: string,
   };
 }
 
-function npn(k: number, col: number, what: string): ElecComponent {
+/** la placa que manda: de ella dependen los pines y algunos textos de la etapa de los motores */
+interface Controller {
+  /** id de su componente */
+  id: string;
+  /** como se nombra en una frase: «el ESP32 solo da 3,3 V», «los 3,3 V del ESP32» */
+  name: string;
+  of: string;
+}
+const DEVKIT: Controller = { id: 'esp32', name: 'el ESP32', of: 'del ESP32' };
+const T7: Controller = { id: 't7s3', name: 'la T7-S3', of: 'de la T7-S3' };
+
+function npn(k: number, col: number, what: string, step: number = k < 2 ? 4 : 5, ctl: Controller = DEVKIT): ElecComponent {
   return {
     id: `npn-${k}`,
     kind: 'npn',
-    name: `Q${k + 1} · transistor 2N3904 (${what})`,
-    short: `Q${k + 1} 2N3904`,
+    name: `Q${k + 1} · transistor 2N4401 (${what})`,
+    short: `Q${k + 1} 2N4401`,
     group: 'protoboard',
+    // el renglón conserva el id de la pieza prevista (2N3904): de él cuelgan las marcas de la lista de compras
     bomId: 'npn-2n3904',
-    step: k < 2 ? 4 : 5,
+    step,
     pins: [
       { id: 'E', label: 'E', what: 'Emisor: a tierra' },
       { id: 'B', label: 'B', what: 'Base: del GPIO, por 1 kΩ' },
@@ -203,14 +234,16 @@ function npn(k: number, col: number, what: string): ElecComponent {
     mount: { E: `bb:b${col}`, B: `bb:b${col + 1}`, C: `bb:b${col + 2}` },
     orient: 'La cara plana hacia la fila a. Así, de izquierda a derecha, sus patas son E, B y C.',
     data: [
-      ['Para qué', `Lleva ${what} a la entrada de 5 V del driver: el ESP32 solo da 3,3 V. Con el GPIO en alto conduce y enciende el optoacoplador del driver`],
-      ['Límites', '40 V · 200 mA'],
+      ['Para qué', `Lleva ${what} a la entrada de 5 V del driver: ${ctl.name} solo da 3,3 V. Con el GPIO en alto conduce y enciende el optoacoplador del driver`],
+      ['Límites', '40 V · 600 mA'],
       ['Corriente aquí', 'Unos 13 mA por el colector y 2,6 mA por la base'],
+      ['En lugar de', 'El 2N3904 previsto, que Steren no vende. Mismas patas: E, B y C'],
     ],
   };
 }
 
-function dm542(n: 1 | 2): ElecComponent {
+/** `bench`: las bobinas pasan por jumpers y el driver va a su corriente más baja; es el driver de Eric, sin selector */
+function dm542(n: 1 | 2, step: number = n === 1 ? 4 : 5, ctl: Controller = DEVKIT, bench = false): ElecComponent {
   return {
     id: `dm542-${n}`,
     kind: 'dm542',
@@ -218,7 +251,7 @@ function dm542(n: 1 | 2): ElecComponent {
     short: `DM542 ${n}`,
     group: 'motores',
     bomId: 'driver-dm542',
-    step: n === 1 ? 4 : 5,
+    step,
     pins: [
       { id: 'PUL+', label: 'PUL+', what: 'Ánodo de la entrada de pasos: a 5 V' },
       { id: 'PUL-', label: 'PUL−', what: 'Cada vez que baja a tierra, un micropaso' },
@@ -236,22 +269,24 @@ function dm542(n: 1 | 2): ElecComponent {
     data: [
       ['Alimentación', '20 a 50 V de continua; aquí 24 V'],
       ['Corriente al motor', 'De 1,0 a 4,2 A pico, por interruptores'],
-      ['Entradas', 'Optoacopladas, de 5 a 24 V y unos 10 mA. Los 3,3 V del ESP32 no alcanzan: por eso pasan por un transistor'],
+      ['Entradas', `Optoacopladas, de 5 a 24 V y unos 10 mA. Los 3,3 V ${ctl.of} no alcanzan: por eso pasan por un transistor`],
       ['Pulso mínimo', '2,5 µs; el sentido se fija 5 µs antes del pulso'],
       ['Consumo', 'Menos de 1 A de la fuente con el motor girando'],
     ],
     setup: [
-      'SW1 ON · SW2 OFF · SW3 ON: 1,91 A pico (1,36 A eficaces), para empezar sin calentar. El manual pide 1,4 veces la corriente del motor: si le falta fuerza a 30 fps, sube a 2,37 A con SW1 OFF · SW2 OFF · SW3 ON.',
+      bench
+        ? 'SW1 ON · SW2 ON · SW3 ON: 1,00 A pico, la corriente más baja. Mientras las bobinas pasen por jumpers y por la protoboard, no se sube de ahí. Con el cable del motor atornillado directo en los bornes van 1,91 A: SW1 ON · SW2 OFF · SW3 ON.'
+        : 'SW1 ON · SW2 OFF · SW3 ON: 1,91 A pico (1,36 A eficaces), para empezar sin calentar. El manual pide 1,4 veces la corriente del motor: si le falta fuerza a 30 fps, sube a 2,37 A con SW1 OFF · SW2 OFF · SW3 ON.',
       'SW4 OFF: en reposo baja a la mitad de la corriente y el motor no se calienta.',
       'SW5 ON · SW6 ON · SW7 OFF · SW8 ON: 3200 pulsos por vuelta (1/16 de paso).',
       'La tabla impresa en la tapa del driver manda: si no coincide con esto, usa la suya. Y los bornes, por sus letreros: el orden de GND y +V cambia entre versiones.',
-      'Si el driver trae un selector de 5 V / 24 V para las señales (los DM542T y DM542E lo traen), va en 5 V. De fábrica viene en 24 V, y así el motor no se mueve con estas señales.',
+      ...(bench ? [] : ['Si el driver trae un selector de 5 V / 24 V para las señales (los DM542T y DM542E lo traen), va en 5 V. De fábrica viene en 24 V, y así el motor no se mueve con estas señales.']),
     ],
     warn: ['El motor no se conecta ni se desconecta con el driver encendido: se daña.', 'Los interruptores se mueven con el driver apagado.'],
   };
 }
 
-function motor(n: 1 | 2): ElecComponent {
+function motor(n: 1 | 2, step: number = n === 1 ? 4 : 5): ElecComponent {
   return {
     id: `motor-${n}`,
     kind: 'nema17',
@@ -259,7 +294,7 @@ function motor(n: 1 | 2): ElecComponent {
     short: `Motor ${n}`,
     group: 'motores',
     bomId: 'motor-17hs8401',
-    step: n === 1 ? 4 : 5,
+    step,
     pins: [
       { id: 'A+', label: 'negro', what: 'Bobina A' },
       { id: 'A-', label: 'verde', what: 'Bobina A' },
@@ -676,22 +711,22 @@ export const COMPONENTS: ElecComponent[] = [
 // --- cables ------------------------------------------------------------------------------------------------------------
 const w = (id: string, from: string, to: string, color: WireColor, cable: CableKind, step: number, note?: string): Wire => ({ id, from, to, color, cable, step, note });
 
-function motorWires(n: 1 | 2): Wire[] {
-  const s = n === 1 ? 4 : 5;
+/** `psu`: de qué par de bornes de la fuente toma sus 24 V el driver */
+function motorWires(n: 1 | 2, s: number = n === 1 ? 4 : 5, ctl: Controller = DEVKIT, gpio: { pul1: number; dir1: number; pul2: number; dir2: number } = PINS, psu: 1 | 2 = 1): Wire[] {
   const d = `dm542-${n}`;
   const q = n === 1 ? [0, 1] : [2, 3];
   const cols = n === 1 ? { pulG: 8, dirG: 15, pulE: 11, dirE: 18, pulC: 13, dirC: 20, pul5: 9, dir5: 10 } : { pulG: 22, dirG: 29, pulE: 25, dirE: 32, pulC: 27, dirC: 34, pul5: 21, dir5: 22 };
-  const pul = n === 1 ? PINS.pul1 : PINS.pul2;
-  const dir = n === 1 ? PINS.dir1 : PINS.dir2;
+  const pul = n === 1 ? gpio.pul1 : gpio.pul2;
+  const dir = n === 1 ? gpio.dir1 : gpio.dir2;
   return [
-    w(`m${n}-24`, 'psu.+V1', `${d}.+V`, 'rojo', 'awg18', s),
-    w(`m${n}-gnd`, 'psu.-V1', `${d}.GND`, 'negro', 'awg18', s),
+    w(`m${n}-24`, `psu.+V${psu}`, `${d}.+V`, 'rojo', 'awg18', s),
+    w(`m${n}-gnd`, `psu.-V${psu}`, `${d}.GND`, 'negro', 'awg18', s),
     w(`m${n}-a+`, `motor-${n}.A+`, `${d}.A+`, 'negro', 'motor', s),
     w(`m${n}-a-`, `motor-${n}.A-`, `${d}.A-`, 'verde', 'motor', s),
     w(`m${n}-b+`, `motor-${n}.B+`, `${d}.B+`, 'rojo', 'motor', s),
     w(`m${n}-b-`, `motor-${n}.B-`, `${d}.B-`, 'azul', 'motor', s),
-    w(`pul${n}-gpio`, `esp32.GPIO${pul}`, `bb:a${cols.pulG}`, 'verde', 'hm', s, `Pasos del motor ${n}: llega a R${q[0] + 1}`),
-    w(`dir${n}-gpio`, `esp32.GPIO${dir}`, `bb:a${cols.dirG}`, 'azul', 'hm', s, `Sentido del motor ${n}: llega a R${q[1] + 1}`),
+    w(`pul${n}-gpio`, `${ctl.id}.GPIO${pul}`, `bb:a${cols.pulG}`, 'verde', 'hm', s, `Pasos del motor ${n}: llega a R${q[0] + 1}`),
+    w(`dir${n}-gpio`, `${ctl.id}.GPIO${dir}`, `bb:a${cols.dirG}`, 'azul', 'hm', s, `Sentido del motor ${n}: llega a R${q[1] + 1}`),
     w(`q${q[0] + 1}-e`, `bb:a${cols.pulE}`, `bb:-a${cols.pulE}`, 'negro', 'mm', s, `Emisor de Q${q[0] + 1} a tierra`),
     w(`q${q[1] + 1}-e`, `bb:a${cols.dirE}`, `bb:-a${n === 1 ? cols.dirE : 30}`, 'negro', 'mm', s, `Emisor de Q${q[1] + 1} a tierra`),
     w(`pul${n}-c`, `bb:e${cols.pulC}`, `${d}.PUL-`, 'verde', 'mm', s, `Colector de Q${q[0] + 1}`),
@@ -766,8 +801,8 @@ export const WIRES: Wire[] = [
 // --- esquema: qué pines deben quedar unidos -----------------------------------------------------------------------------
 const each = (ids: string[], pin: string) => ids.map((c) => `${c}.${pin}`);
 const coil = (n: number): NetSpec[] => ['A+', 'A-', 'B+', 'B-'].map((p) => ({ id: `m${n}${p}`, label: `Bobina ${p.replace('-', '−')} del motor ${n}`, kind: 'coil' as NetKind, level: 'Corriente del motor: hasta 1,9 A', pins: [`motor-${n}.${p}`, `dm542-${n}.${p}`] }));
-const shifter = (k: number, gpio: number, what: 'PUL' | 'DIR', n: number): NetSpec[] => [
-  { id: `${what.toLowerCase()}${n}`, label: `${what === 'PUL' ? 'Pasos' : 'Sentido'} del motor ${n}`, kind: 'signal', level: `3,3 V o 0 V, del GPIO${gpio}`, pins: [`esp32.GPIO${gpio}`, `r${k + 1}.a`] },
+const shifter = (k: number, gpio: number, what: 'PUL' | 'DIR', n: number, ctl: Controller = DEVKIT): NetSpec[] => [
+  { id: `${what.toLowerCase()}${n}`, label: `${what === 'PUL' ? 'Pasos' : 'Sentido'} del motor ${n}`, kind: 'signal', level: `3,3 V o 0 V, del GPIO${gpio}`, pins: [`${ctl.id}.GPIO${gpio}`, `r${k + 1}.a`] },
   { id: `${what.toLowerCase()}${n}-b`, label: `Base de Q${k + 1}`, kind: 'signal', level: '0,7 V con el GPIO en alto', pins: [`r${k + 1}.b`, `npn-${k}.B`] },
   { id: `${what.toLowerCase()}${n}-c`, label: `${what}− del driver ${n}`, kind: 'signal', level: 'Casi 0 V con el GPIO en alto; unos 4 V en bajo', pins: [`npn-${k}.C`, `dm542-${n}.${what}-`] },
 ];
@@ -1010,14 +1045,194 @@ export const STEPS: WiringStep[] = [
   },
 ];
 
+// --- prueba de motores con la T7-S3 (ADR-0018) ---------------------------------------------------------------------------
+// Solo los dos motores, con la placa que Eric tenía a la mano. Resistencias y transistores van en los mismos agujeros
+// que en el montaje completo. Los 5 V de las entradas de los drivers salen del pin 5V de la placa (el USB), así que no
+// hacen falta los reguladores; y como esas entradas están optoacopladas, la tierra de la placa no se une con la de 24 V.
+const base = (id: string): ElecComponent => COMPONENTS.find((c) => c.id === id)!;
+const T7_WHAT: Record<(typeof T7S3_ROW)[number], string> = {
+  TXD: 'Libre: al encender manda texto, y el driver lo leería como pasos',
+  RXD: 'Libre',
+  GPIO14: 'Pasos del motor 1',
+  GPIO13: 'Sentido del motor 1',
+  GPIO3: 'Libre: es el GPIO3, que decide cosas al arrancar',
+  GPIO12: 'Pasos del motor 2. Es el GPIO12',
+  GND: 'Tierra: al riel azul',
+  '5V': 'Los 5 V del USB: al riel rojo',
+  TDO: 'Libre',
+  GPIO7: 'Sentido del motor 2',
+};
+
+const T7_PSU_WHAT: Record<string, string> = { '-V1': 'Tierra de 24 V: al driver 1', '-V2': 'Tierra de 24 V: al driver 2', '+V1': '24 V: al driver 1', '+V2': '24 V: al driver 2' };
+
+const T7_COMPONENTS: ElecComponent[] = [
+  base('ac'),
+  {
+    ...base('psu'),
+    pins: base('psu').pins.map((p) => ({ ...p, what: T7_PSU_WHAT[p.id] ?? p.what })),
+    data: base('psu').data.map(([k, v]): [string, string] => (k === 'Lo que toma la mesa' ? ['Lo que toman los motores', 'Menos de 1 A cada uno'] : k === 'Bornes' ? [k, 'Dos +V y dos −V, unidos por dentro: un par para cada driver'] : [k, v])),
+  },
+  {
+    ...base('breadboard'),
+    data: [
+      ['Tiras', 'Cada columna une sus cinco agujeros a–e, y por separado los cinco f–j. El canal del centro las separa'],
+      ['Rieles', 'Solo se usan los del lado a: rojo = 5 V de la T7-S3, azul = su tierra'],
+      ['Riel partido', 'Si la línea roja o azul se interrumpe a media tabla, cada mitad es un riel aparte: todo va en la mitad de las columnas 3 a 31'],
+      ['Después', 'Resistencias y transistores quedan donde van en el montaje completo: no hay que moverlos'],
+    ],
+  },
+  {
+    id: 't7s3',
+    kind: 't7s3',
+    name: 'LILYGO T7-S3 V1.1 (ESP32-S3)',
+    short: 'T7-S3',
+    group: 'control',
+    step: 2,
+    pins: T7S3_ROW.map((id, k) => ({ id, label: T7S3_SILK.rightInner[k], what: T7_WHAT[id] })),
+    data: [
+      ['Módulo', 'ESP32-S3-WROOM-1-N16R8'],
+      ['Lógica', '3,3 V. Ningún pin aguanta 5 V'],
+      ['Alimentación', 'Por USB-C, desde la computadora. Su pin 5V entrega esos mismos 5 V'],
+      ['Hilera que se usa', 'La del pin 7: la de adentro, del lado del botón Boot. De la antena al USB-C: TXD, RXD, 14, 13, 3-1, 12-1, GND, 5V, TDO y 7'],
+      ['Motor 1', `GPIO${T7_PINS.pul1} pasos · GPIO${T7_PINS.dir1} sentido`],
+      ['Motor 2', `GPIO${T7_PINS.pul2} pasos (en la placa dice 12-1) · GPIO${T7_PINS.dir2} sentido`],
+      ['En el IDE de Arduino', 'Placa «ESP32S3 Dev Module», con «USB CDC On Boot: Enabled»'],
+    ],
+    setup: [
+      'No se encaja en la protoboard: tiene dos hileras por lado y cada pin quedaría unido con su vecino.',
+      'Va suelta y volteada, con las patas hacia arriba y un jumper de punta hembra en cada pin que se usa.',
+      'Volteada no se ven sus letreros: cuenta desde el pin 7, que es el más cercano al USB-C. Son 7, TDO, 5V, GND, 12-1, 3-1, 13 y 14.',
+    ],
+    warn: ['Un cable de 24 V en cualquiera de sus pines la quema: revisa dos veces antes de enchufar la fuente.'],
+  },
+  dm542(1, 3, T7, true),
+  motor(1, 3),
+  npn(0, 11, 'PUL del motor 1', 3, T7),
+  resistor('r1', '1 kΩ', 'd8', 'd12', 3, 'Limita la corriente de base de Q1'),
+  npn(1, 18, 'DIR del motor 1', 3, T7),
+  resistor('r2', '1 kΩ', 'd15', 'd19', 3, 'Limita la corriente de base de Q2'),
+  dm542(2, 4, T7, true),
+  motor(2, 4),
+  npn(2, 25, 'PUL del motor 2', 4, T7),
+  resistor('r3', '1 kΩ', 'd22', 'd26', 4, 'Limita la corriente de base de Q3'),
+  npn(3, 32, 'DIR del motor 2', 4, T7),
+  resistor('r4', '1 kΩ', 'd29', 'd33', 4, 'Limita la corriente de base de Q4'),
+];
+
+const T7_WIRES: Wire[] = [
+  ...WIRES.filter((x) => x.step === 1),
+  w('t7-5v', 't7s3.5V', 'bb:+a3', 'naranja', 'hm', 2, 'Los 5 V del USB al riel rojo'),
+  w('t7-gnd', 't7s3.GND', 'bb:-a3', 'negro', 'hm', 2, 'Tierra de la T7-S3 al riel azul'),
+  ...motorWires(1, 3, T7, T7_PINS, 1),
+  ...motorWires(2, 4, T7, T7_PINS, 2),
+];
+
+const T7_NETS: NetSpec[] = [
+  ...NETS.filter((n) => n.kind === 'mains'),
+  { id: 'v24', label: '+24 V', kind: 'v24', level: '24 V', pins: ['psu.+V1', 'psu.+V2', 'dm542-1.+V', 'dm542-2.+V'] },
+  { id: 'gnd24', label: 'Tierra de 24 V', kind: 'gnd', level: '0 V de la fuente: contra ella se miden los 24 V. No se une con la tierra de la T7-S3', pins: ['psu.-V1', 'psu.-V2', 'dm542-1.GND', 'dm542-2.GND'] },
+  { id: 'gnd', label: 'Tierra de la T7-S3', kind: 'gnd', level: '0 V de la lógica: contra ella se miden los 5 V y las señales', pins: ['t7s3.GND', ...each(['npn-0', 'npn-1', 'npn-2', 'npn-3'], 'E')] },
+  { id: 'v5', label: '+5 V del USB', kind: 'v5', level: 'De 4,5 a 5,2 V', pins: ['t7s3.5V', 'dm542-1.PUL+', 'dm542-1.DIR+', 'dm542-2.PUL+', 'dm542-2.DIR+'] },
+  ...shifter(0, T7_PINS.pul1, 'PUL', 1, T7),
+  ...shifter(1, T7_PINS.dir1, 'DIR', 1, T7),
+  ...shifter(2, T7_PINS.pul2, 'PUL', 2, T7),
+  ...shifter(3, T7_PINS.dir2, 'DIR', 2, T7),
+  ...coil(1),
+  ...coil(2),
+];
+
+const T7_STEPS: WiringStep[] = [
+  STEPS[0],
+  {
+    n: 2,
+    title: 'La T7-S3 y el riel de 5 V',
+    goal: 'Dejar la T7-S3 hablando con la computadora y sus 5 V en el riel rojo de la protoboard.',
+    power: 'usb',
+    todo: [
+      'La T7-S3 va suelta, sin encajarla en la protoboard: tiene dos hileras de pines por lado.',
+      'Se usa una sola hilera, la del pin 7: la de adentro, del lado del botón Boot. Contando desde el 7, que es el más cercano al USB-C: 7, TDO, 5V, GND, 12-1, 3-1, 13 y 14.',
+      'Del pin 5V al riel rojo del lado a y del pin GND al riel azul del lado a, con jumpers de punta hembra.',
+      'Si no tienes jumpers hembra-macho, un hembra-hembra con un macho-macho metido en la otra punta hace lo mismo.',
+      'Conéctala por USB-C, con su interruptor en ON, y carga prueba-motores-t7s3.ino desde el IDE de Arduino: placa «ESP32S3 Dev Module» y «USB CDC On Boot: Enabled». Abre el monitor serie a 115200, con fin de línea «Nueva línea».',
+    ],
+    test: [
+      { do: 'En el monitor serie escribe ? y Enter.', expect: 'Responde con la lista de comandos.', cmd: '?' },
+      { do: 'Mide entre el riel rojo y el azul del lado a.', expect: 'De 4,5 a 5,2 V: son los 5 V del USB.' },
+    ],
+    fail: [
+      'El monitor serie no muestra nada: falta «USB CDC On Boot: Enabled», o el cable USB-C es solo de carga.',
+      'No hay 5 V en el riel: el jumper no está en el pin 5V (el tercero contando desde el 7), o tu riel está partido y mediste en la otra mitad.',
+    ],
+    warn: ['La fuente de 24 V sigue desenchufada.'],
+  },
+  {
+    n: 3,
+    title: 'Motor 1',
+    goal: 'Girar el motor 1 con su driver, con las señales pasando por los transistores Q1 y Q2.',
+    power: 'ambas',
+    todo: [
+      'Interruptores del DM542, con el driver apagado: SW1 ON, SW2 ON, SW3 ON (1,00 A, para empezar); SW4 OFF; SW5 ON, SW6 ON, SW7 OFF, SW8 ON (3200 pulsos por vuelta). Compáralo con la tabla impresa en el driver.',
+      'Pares de bobinas: con el motor suelto, junta dos de sus cables y gira el eje con los dedos. Si se siente frenado, esos dos son una bobina.',
+      'Motor al driver: una bobina en A+ y A− (negro y verde) y la otra en B+ y B− (rojo y azul). Si el cable del motor termina en un conector hembra, llega a los bornes con cuatro jumpers macho-macho.',
+      '24 V con cable de 18 AWG, de un par de bornes +V y −V de la fuente a +V y GND del driver.',
+      'En la protoboard: R1 (1 kΩ) de d8 a d12 y Q1 en b11, b12 y b13, con la cara plana hacia la fila a. Así sus patas son E, B y C. R2 de d15 a d19 y Q2 en b18, b19 y b20.',
+      'Pin 14 a a8 y pin 13 a a15. Emisores: de a11 y de a18 al riel azul. Colectores: de e13 a PUL− y de e20 a DIR−. Del riel rojo, un cable a PUL+ y otro a DIR+.',
+      'ENA+ y ENA− quedan libres.',
+      'Pega una banderita de cinta en el eje: así se ve girar.',
+    ],
+    test: [
+      { do: 'Enchufa la fuente.', expect: 'Enciende el LED verde del driver y el eje se siente frenado al tratar de girarlo con los dedos.' },
+      { do: 'En el monitor serie: 1', expect: 'El eje da una vuelta exacta en 2 segundos, se detiene y regresa.', cmd: '1' },
+      { do: 'Ahora: 1 120', expect: 'Lo mismo, más rápido, sin zumbidos ni saltos.', cmd: '1 120' },
+      { do: 'Ahora: a', expect: 'Diez idas y vueltas: la banderita termina donde empezó. Desenchufa.', cmd: 'a' },
+    ],
+    fail: [
+      'Queda frenado y no se mueve nunca: no llegan los pasos. Revisa que Q1 tenga la cara plana hacia la fila a, que su colector (e13) llegue a PUL− y que haya 5 V en PUL+.',
+      'Zumba o tiembla sin girar: los pares de bobinas están cruzados.',
+      'Da dos vueltas hacia el mismo lado: no llega el sentido. Revisa Q2 y su cable a DIR−.',
+      'Para saber si Q2 trabaja: con el multímetro entre DIR− y el riel azul debe haber casi 0 V mientras gira de ida y unos 4 V de regreso.',
+      'Gira, pero no una vuelta exacta: SW5 a SW8 no están en 3200.',
+      'LED rojo en el driver: corto o cable mal puesto. Desenchufa.',
+    ],
+    warn: ['El motor no se conecta ni se desconecta con el driver encendido.'],
+  },
+  {
+    n: 4,
+    title: 'Motor 2, y los dos a la vez',
+    goal: 'Lo mismo con el segundo motor, y después los dos girando juntos.',
+    power: 'ambas',
+    todo: [
+      'Los mismos interruptores en el segundo DM542.',
+      'Motor al driver igual que el primero, y 24 V del otro par de bornes +V y −V de la fuente.',
+      'En la protoboard: R3 de d22 a d26 y Q3 en b25, b26 y b27. R4 de d29 a d33 y Q4 en b32, b33 y b34.',
+      'Pin 12-1 a a22 y pin 7 a a29. Emisores: de a25 al riel azul, y de a32 al riel azul en la columna 30, del lado izquierdo de la mitad. Colectores: de e27 a PUL− y de e34 a DIR−. Del riel rojo, un cable a PUL+ y otro a DIR+.',
+    ],
+    test: [
+      { do: 'Enchufa la fuente. En el monitor serie: 2', expect: 'El motor 2 da una vuelta, se detiene y regresa. El motor 1 no se mueve.', cmd: '2' },
+      { do: 'Ahora: 3', expect: 'Los dos dan una vuelta a la vez y regresan.', cmd: '3' },
+      { do: 'Ahora: c', expect: 'Diez idas y vueltas de los dos: las dos banderitas terminan donde empezaron. Desenchufa.', cmd: 'c' },
+    ],
+    fail: [
+      'Se mueve el motor equivocado: los cables de los pines o de los colectores están cruzados entre los dos drivers.',
+      'Con 3 un motor pierde pasos o se queda atrás: anótalo en un comentario, con las rpm.',
+    ],
+    warn: ['El motor no se conecta ni se desconecta con el driver encendido.'],
+  },
+];
+
 // --- lectura -----------------------------------------------------------------------------------------------------------
 export interface Wiring {
+  /** `mesa`: la electrónica completa; `motores`: solo los dos motores, con la T7-S3 */
+  id: 'mesa' | 'motores';
+  /** id del componente que manda: sus GPIO no pueden quedar en una red de potencia */
+  board: string;
   components: ElecComponent[];
   wires: Wire[];
   nets: NetSpec[];
   steps: WiringStep[];
 }
-export const WIRING: Wiring = { components: COMPONENTS, wires: WIRES, nets: NETS, steps: STEPS };
+export const WIRING: Wiring = { id: 'mesa', board: 'esp32', components: COMPONENTS, wires: WIRES, nets: NETS, steps: STEPS };
+export const MOTOR_TEST: Wiring = { id: 'motores', board: 't7s3', components: T7_COMPONENTS, wires: T7_WIRES, nets: T7_NETS, steps: T7_STEPS };
 
 export const componentById = (id: string, wr: Wiring = WIRING) => wr.components.find((c) => c.id === id);
 export const wiresOfStep = (n: number, wr: Wiring = WIRING) => wr.wires.filter((x) => x.step === n);
@@ -1194,7 +1409,7 @@ export function checkWiring(wr: Wiring = WIRING): string[] {
     for (const g of want) if (!got.has(g)) out.push(`el montaje no arma la red${tag}: ${g}`);
   }
   // ningún GPIO queda en una red de potencia
-  for (const n of wr.nets) if (['v24', 'v12', 'v5', 'mains', 'pulse', 'coil'].includes(n.kind)) for (const p of n.pins) if (p.startsWith('esp32.') && p !== 'esp32.5V') out.push(`${p} en la red ${n.label}`);
+  for (const n of wr.nets) if (['v24', 'v12', 'v5', 'mains', 'pulse', 'coil'].includes(n.kind)) for (const p of n.pins) if (p.startsWith(`${wr.board}.`) && p !== `${wr.board}.5V`) out.push(`${p} en la red ${n.label}`);
   return out;
 }
 

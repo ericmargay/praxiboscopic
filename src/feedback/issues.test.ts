@@ -85,6 +85,12 @@ describe('comentarios sobre las piezas como issues de GitHub (ADR-0014)', () => 
     expect(parseMarker(body)).toEqual({ piece: 'dm542-1', kind: 'falla', step: 4, sel: 'dm542-1', view: 'electronica' });
     // sin vista, el paso es del ensamble
     expect(parseMarker(issueBody({ ...d, view: undefined })).view).toBeUndefined();
+    // la prueba de motores con la T7-S3 tiene otros pasos: no se mezclan con los del montaje completo
+    const m = issueBody({ ...d, step: 3, view: 'motores' });
+    expect(m).toContain('**Paso de la prueba de motores:** 3');
+    expect(m).toContain('(https://ericmargay.github.io/praxiboscopic/electronica.html?prueba=motores&paso=3&sel=dm542-1)');
+    expect(parseMarker(m).view).toBe('motores');
+    expect(parseMarker(m.replace('vista="motores"', 'vista="otra"')).view).toBeUndefined();
   });
 
   it('la bitácora trae cada comentario con sus respuestas y sus fotos (ADR-0016)', async () => {

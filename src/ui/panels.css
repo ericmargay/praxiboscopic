@@ -160,3 +160,9 @@ button.fb-chip[aria-pressed="true"] { opacity: 1; border-color: currentColor; }
 .fb-photo { display: block; line-height: 0; }
 .fb-photo img { width: 76px; height: 57px; object-fit: cover; border-radius: 4px; border: 1px solid var(--line); background: var(--bg-3); }
 .fb-photo:hover img { border-color: var(--accent); }
+/* dos tambores: las manos y la película sobre el modelo (fuera del ensamble) */
+.sim-hands-hud { position: absolute; left: 50%; bottom: 40px; transform: translateX(-50%); display: grid; grid-template-columns: auto auto; gap: 2px 18px; padding: 8px 12px; border-radius: 8px; background: color-mix(in srgb, var(--panel) 92%, transparent); border: 1px solid var(--line); font-size: 12px; color: var(--text-2); pointer-events: none; max-width: calc(100% - 24px); }
+.sim-hands-hud .shh-hand b { margin-right: 6px; color: var(--text); }
+.sim-hands-hud .shh-hand.on b { color: var(--accent); }
+.sim-hands-hud .shh-state { grid-column: 1 / -1; color: var(--text); }
+.sim-hands-hud .shh-hint { grid-column: 1 / -1; font-size: 11px; }

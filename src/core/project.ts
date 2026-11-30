@@ -96,6 +96,7 @@ export const ProjectSchema = z.object({
         stillHz: z.number().gt(0),
         compensateMarkEdge: z.boolean(),
       }),
+      build: z.object({ base: z.enum(['mdf', 'acrilico']), sheetMm: z.number().min(3).max(12).optional() }).optional(),
     })
     .optional(),
   ui: z.object({ section: z.enum(['studio', 'mechanical', 'laboratory']), studioTab: z.string(), time: z.number(), playing: z.boolean(), timeScale: z.number(), compare: z.boolean() }),
