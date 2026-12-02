@@ -1,0 +1,42 @@
+name: Tarea pendiente
+description: Algo que hay que hacer en este repo. Aparece en Carpe Diem.
+labels: ["carpediem"]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: Qué hay que hacer y por qué
+      description: Una o dos frases.
+  - type: textarea
+    id: done
+    attributes:
+      label: Hecho cuando
+      description: Cómo se sabrá que está terminada. Una casilla por criterio.
+      value: "- [ ] "
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Prioridad
+      options:
+        - "P0 · urgente"
+        - "P1 · alta"
+        - "P2 · normal"
+        - "P3 · baja"
+      default: 2
+  - type: dropdown
+    id: effort
+    attributes:
+      label: Tamaño
+      options:
+        - "XS · minutos"
+        - "S · media hora"
+        - "M · una hora"
+        - "L · medio día"
+        - "XL · un día o más"
+      default: 2
+  - type: input
+    id: due
+    attributes:
+      label: Para cuándo
+      description: Opcional. Con el formato AAAA-MM-DD.
+      placeholder: "2026-12-31"
